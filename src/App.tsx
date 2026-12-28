@@ -262,6 +262,17 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Prevent background page scrolling (double scrollbars) when a modal is open
+  useEffect(() => {
+    const hasModal = showNewModal || Boolean(activePostId) || Boolean(adminTab);
+    if (!hasModal) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [showNewModal, activePostId, adminTab]);
+
   const ensureSignedIn = useCallback(async (): Promise<boolean> => {
     if (auth.currentUser) return true;
     setAuthNotice(null);
@@ -472,7 +483,7 @@ export const App: React.FC = () => {
       {/* Top Navigation */}
       <header className="topbar">
         <div className="topbar-inner">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
+          <div className="topbar-left">
             <button
               className="brand-btn"
               onClick={() => {
@@ -505,10 +516,25 @@ export const App: React.FC = () => {
           <div className="topbar-actions">
             <button
               id="btn-new-topic"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary btn-sm desktop-only-cta"
               onClick={() => setShowNewModal(true)}
             >
               <Plus size={15} /> New Topic
+            </button>
+
+            <button
+              type="button"
+              className={`icon-action-btn mobile-insights-btn ${
+                section === 'analytics' ? 'active' : ''
+              }`}
+              onClick={() => {
+                setSection('analytics');
+                setQuickFilter('all');
+              }}
+              aria-label="Community Insights"
+              title="Insights"
+            >
+              <BarChart3 size={18} />
             </button>
 
             {currentUser && (
@@ -526,12 +552,11 @@ export const App: React.FC = () => {
                   className="user-pill"
                   onClick={() => setMenuOpen((o) => !o)}
                   aria-expanded={menuOpen}
+                  aria-label="Account menu"
                 >
-                  <Avatar name={currentUser.displayName} src={currentUser.photoURL} size={26} />
-                  <span style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {currentUser.displayName}
-                  </span>
-                  <ChevronDown size={14} />
+                  <Avatar name={currentUser.displayName} src={currentUser.photoURL} size={28} />
+                  <span className="user-pill-name">{currentUser.displayName}</span>
+                  <ChevronDown size={14} className="user-pill-caret" />
                 </button>
 
                 {menuOpen && (
@@ -602,31 +627,15 @@ export const App: React.FC = () => {
             ) : (
               <button
                 id="btn-sign-in"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary btn-sm sign-in-btn"
                 onClick={ensureSignedIn}
               >
-                Sign in with Google
+                <span>Sign in</span>
+                <span className="sign-in-extended"> with Google</span>
               </button>
             )}
           </div>
         </div>
-
-        {/* Mobile navigation strip */}
-        <nav className="mobile-nav" aria-label="Mobile navigation">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              className={`nav-tab ${section === item.id ? 'active' : ''}`}
-              onClick={() => {
-                setSection(item.id);
-                setQuickFilter('all');
-              }}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </nav>
       </header>
 
       {/* Auth / Error Banners */}
@@ -671,8 +680,15 @@ export const App: React.FC = () => {
       {/* Hero Section */}
       <section className="hero-strip">
         <div className="hero-inner">
-          <div>
-            <h1 className="hero-title">{heroCopy[section].title}</h1>
+          <div className="hero-copy">
+            <div className="hero-head-row">
+              <h1 className="hero-title">{heroCopy[section].title}</h1>
+              {section === 'home' && (
+                <span className="mobile-inline-stats">
+                  {stats.totalTopics} topics · {categories.length} spaces · {stats.membersCount} members
+                </span>
+              )}
+            </div>
             <p className="hero-subtitle">{heroCopy[section].subtitle}</p>
 
             {section !== 'members' && section !== 'analytics' && (
@@ -682,7 +698,7 @@ export const App: React.FC = () => {
                   ref={searchRef}
                   id="community-search"
                   className="search-input"
-                  placeholder="Search questions, product ideas, guides, or tags... (Press /)"
+                  placeholder="Search topics, ideas, guides..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
@@ -804,7 +820,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Primary Panel */}
-        <div>
+        <div className="primary-col">
           {/* Insights / Analytics View */}
           {section === 'analytics' ? (
             <AnalyticsView
@@ -849,15 +865,21 @@ export const App: React.FC = () => {
                   <div className="member-metrics">
                     <div>
                       <div className="member-metric-val">{m.postCount}</div>
-                      <div className="member-metric-lbl">Topics</div>
+                      <div className="member-metric-lbl">
+                        {m.postCount === 1 ? 'Topic' : 'Topics'}
+                      </div>
                     </div>
                     <div>
                       <div className="member-metric-val">{m.replyCount}</div>
-                      <div className="member-metric-lbl">Replies</div>
+                      <div className="member-metric-lbl">
+                        {m.replyCount === 1 ? 'Reply' : 'Replies'}
+                      </div>
                     </div>
                     <div>
                       <div className="member-metric-val">{m.solutionCount}</div>
-                      <div className="member-metric-lbl">Solutions</div>
+                      <div className="member-metric-lbl">
+                        {m.solutionCount === 1 ? 'Solution' : 'Solutions'}
+                      </div>
                     </div>
                   </div>
 
@@ -961,12 +983,12 @@ export const App: React.FC = () => {
                     className={`follow-btn ${
                       subscribedIds.has(activeCategory.id) ? 'following' : ''
                     }`}
-                    style={{ padding: '6px 12px', fontSize: 13 }}
+                    style={{ padding: '7px 12px', fontSize: 13 }}
                     onClick={() => handleToggleSubscription(activeCategory.id)}
                   >
                     {subscribedIds.has(activeCategory.id) ? (
                       <>
-                        <Check size={14} /> Following Space
+                        <Check size={14} /> Following
                       </>
                     ) : (
                       <>
@@ -979,12 +1001,12 @@ export const App: React.FC = () => {
 
               <div className="filter-bar">
                 {section === 'ideas' ? (
-                  <div className="pill-group">
+                  <div className="pill-group filter-scroll">
                     <button
                       className={`filter-pill ${ideaFilter === '' ? 'active' : ''}`}
                       onClick={() => setIdeaFilter('')}
                     >
-                      All Ideas
+                      All
                     </button>
                     {(
                       ['submitted', 'under_review', 'planned', 'in_progress', 'shipped'] as const
@@ -999,7 +1021,7 @@ export const App: React.FC = () => {
                     ))}
                   </div>
                 ) : (
-                  <div className="pill-group">
+                  <div className="pill-group filter-scroll">
                     <button
                       className={`filter-pill ${quickFilter === 'all' ? 'active' : ''}`}
                       onClick={() => setQuickFilter('all')}
@@ -1036,8 +1058,8 @@ export const App: React.FC = () => {
                   onChange={(e) => setSortBy(e.target.value as 'latest' | 'top' | 'active')}
                 >
                   <option value="latest">Newest</option>
-                  <option value="top">Most Voted</option>
-                  <option value="active">Recently Active</option>
+                  <option value="top">Top Voted</option>
+                  <option value="active">Active</option>
                 </select>
               </div>
 
@@ -1094,7 +1116,7 @@ export const App: React.FC = () => {
                                 {IDEA_STATUS_LABELS[post.ideaStatus]}
                               </span>
                             )}
-                            {cat && (
+                            {cat && cat.id !== selectedCategory && (
                               <span className="badge badge-discussion">{cat.name}</span>
                             )}
                           </div>
@@ -1114,15 +1136,27 @@ export const App: React.FC = () => {
                               <strong style={{ color: 'var(--ink-primary)' }}>
                                 {post.authorName}
                               </strong>
-                              <span>· {formatRelativeTime(post.createdAt)}</span>
-                              {post.tags.slice(0, 3).map((tag) => (
-                                <span key={tag} className="tag-chip">
-                                  #{tag}
-                                </span>
-                              ))}
+                              <span className="meta-dot">·</span>
+                              <span>{formatRelativeTime(post.createdAt)}</span>
+                              <span className="topic-card-tags">
+                                {post.tags.slice(0, 3).map((tag) => (
+                                  <span key={tag} className="tag-chip">
+                                    #{tag}
+                                  </span>
+                                ))}
+                              </span>
                             </div>
 
                             <div className="topic-stats">
+                              <button
+                                type="button"
+                                className={`mobile-vote-pill ${voted ? 'voted' : ''}`}
+                                onClick={() => handleToggleVote('post', post.id)}
+                                aria-label={`Upvote ${post.title}`}
+                              >
+                                <ChevronUp size={15} />
+                                <span>{post.upvoteCount}</span>
+                              </button>
                               <span className="topic-stat-item">
                                 <MessageSquare size={14} /> {post.replyCount}
                               </span>
@@ -1130,7 +1164,7 @@ export const App: React.FC = () => {
                                 <Eye size={14} /> {post.viewCount}
                               </span>
                               <button
-                                className={`bookmark-btn ${saved ? 'saved' : ''}`}
+                                className={`bookmark-btn touch-target ${saved ? 'saved' : ''}`}
                                 onClick={() => handleToggleBookmark(post.id)}
                                 aria-label={saved ? 'Remove bookmark' : 'Bookmark topic'}
                               >
@@ -1148,6 +1182,41 @@ export const App: React.FC = () => {
           )}
         </div>
       </main>
+
+      {/* Mobile Floating Compose Button */}
+      <button
+        type="button"
+        className="mobile-fab"
+        onClick={() => setShowNewModal(true)}
+        aria-label="New Topic"
+        title="New Topic"
+      >
+        <Plus size={22} />
+      </button>
+
+      {/* Native Mobile Bottom Navigation Bar */}
+      <nav className="bottom-nav" aria-label="Mobile navigation">
+        {[
+          { id: 'home' as NavSection, label: 'Home', icon: <Home size={20} /> },
+          { id: 'qa' as NavSection, label: 'Q&A', icon: <HelpCircle size={20} /> },
+          { id: 'ideas' as NavSection, label: 'Ideas', icon: <Lightbulb size={20} /> },
+          { id: 'kb' as NavSection, label: 'Guides', icon: <BookOpen size={20} /> },
+          { id: 'members' as NavSection, label: 'Members', icon: <Users size={20} /> },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`bottom-nav-item ${section === item.id ? 'active' : ''}`}
+            onClick={() => {
+              setSection(item.id);
+              setQuickFilter('all');
+            }}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
 
       {/* Modals */}
       {showNewModal && (

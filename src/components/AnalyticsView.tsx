@@ -70,14 +70,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
   return (
     <div className="analytics-view">
-      <div className="filter-bar" style={{ marginBottom: 20 }}>
-        <div>
-          <h2 style={{ fontSize: 20, marginBottom: 3 }}>Community Insights</h2>
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-muted)' }}>
-            Self-service resolution, ticket deflection, and roadmap momentum across{' '}
-            {analytics.totalMembers.toLocaleString()} members.
-          </p>
-        </div>
+      <div className="analytics-toolbar">
+        <span className="analytics-toolbar-summary">
+          Live metrics across <strong>{analytics.totalMembers.toLocaleString()}</strong> members &amp;{' '}
+          <strong>{analytics.totalPosts.toLocaleString()}</strong> topics
+        </span>
         <button
           type="button"
           className="btn btn-secondary btn-sm"
@@ -279,10 +276,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   >
                     {post.title}
                   </button>
-                  <div className="topic-meta">
-                    <span>Asked by {post.authorName}</span>
-                    <span>· {post.upvoteCount} upvotes</span>
-                    <span>· {post.viewCount} views</span>
+                  <div className="queue-meta">
+                    <span>{post.authorName}</span>
+                    <span>{post.upvoteCount} upvotes</span>
+                    <span>{post.viewCount} views</span>
                   </div>
                 </div>
                 <span

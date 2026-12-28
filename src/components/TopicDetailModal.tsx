@@ -263,40 +263,64 @@ export const TopicDetailModal: React.FC<TopicDetailModalProps> = ({
 
           {post && !loading && (
             <>
-              <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-                <button
-                  className={`vote-btn ${votedKeys.has(`post:${post.id}`) ? 'voted' : ''}`}
-                  onClick={handleVotePost}
-                  aria-label="Upvote topic"
-                >
-                  <ChevronUp size={18} />
-                  <span>{post.upvoteCount}</span>
-                </button>
+              <div className="detail-post-layout">
+                <div className="detail-vote-desktop">
+                  <button
+                    className={`vote-btn ${votedKeys.has(`post:${post.id}`) ? 'voted' : ''}`}
+                    onClick={handleVotePost}
+                    aria-label="Upvote topic"
+                  >
+                    <ChevronUp size={18} />
+                    <span>{post.upvoteCount}</span>
+                  </button>
+                </div>
 
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <h2 style={{ fontSize: 22, lineHeight: 1.3, marginBottom: 10 }}>{post.title}</h2>
-                  <div className="topic-meta" style={{ marginBottom: 16 }}>
-                    <Avatar name={post.authorName} src={post.authorAvatar} size={24} />
-                    <strong style={{ color: 'var(--ink-primary)' }}>{post.authorName}</strong>
-                    <span>· {post.authorRank}</span>
-                    <span>· {formatRelativeTime(post.createdAt)}</span>
-                    <span>· {post.viewCount} views</span>
-                    <button
-                      className={`bookmark-btn ${bookmarkedIds.has(post.id) ? 'saved' : ''}`}
-                      onClick={() => onToggleBookmark(post.id)}
-                      title={bookmarkedIds.has(post.id) ? 'Remove bookmark' : 'Save bookmark'}
-                    >
-                      <Bookmark
-                        size={15}
-                        fill={bookmarkedIds.has(post.id) ? 'currentColor' : 'none'}
-                      />
-                    </button>
+                <div className="detail-post-content">
+                  <h2 className="detail-title">{post.title}</h2>
+                  <div className="detail-meta-row">
+                    <div className="detail-author-info">
+                      <Avatar name={post.authorName} src={post.authorAvatar} size={28} />
+                      <div className="detail-author-text">
+                        <strong style={{ color: 'var(--ink-primary)' }}>{post.authorName}</strong>
+                        <span className="detail-submeta">
+                          <span>{post.authorRank}</span>
+                          <span>{formatRelativeTime(post.createdAt)}</span>
+                          <span>{post.viewCount} views</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="detail-quick-actions">
+                      <button
+                        className={`btn btn-secondary btn-sm detail-vote-mobile ${
+                          votedKeys.has(`post:${post.id}`) ? 'is-voted' : ''
+                        }`}
+                        onClick={handleVotePost}
+                        aria-label="Upvote topic"
+                      >
+                        <ChevronUp size={15} />
+                        <span>{post.upvoteCount}</span>
+                      </button>
+                      <button
+                        className={`bookmark-btn touch-target ${
+                          bookmarkedIds.has(post.id) ? 'saved' : ''
+                        }`}
+                        onClick={() => onToggleBookmark(post.id)}
+                        aria-label={bookmarkedIds.has(post.id) ? 'Remove bookmark' : 'Save bookmark'}
+                        title={bookmarkedIds.has(post.id) ? 'Remove bookmark' : 'Save bookmark'}
+                      >
+                        <Bookmark
+                          size={17}
+                          fill={bookmarkedIds.has(post.id) ? 'currentColor' : 'none'}
+                        />
+                      </button>
+                    </div>
                   </div>
 
                   <MarkdownRenderer content={post.body} />
 
                   {post.tags.length > 0 && (
-                    <div className="pill-group" style={{ marginTop: 14 }}>
+                    <div className="pill-group" style={{ marginTop: 14, flexWrap: 'wrap' }}>
                       {post.tags.map((t) => (
                         <span key={t} className="tag-chip">
                           #{t}
@@ -416,11 +440,17 @@ export const TopicDetailModal: React.FC<TopicDetailModalProps> = ({
                       className={`reply-card ${reply.isAccepted ? 'accepted' : ''}`}
                     >
                       <div className="reply-head">
-                        <div className="topic-meta">
-                          <Avatar name={reply.authorName} src={reply.authorAvatar} size={24} />
-                          <strong style={{ color: 'var(--ink-primary)' }}>{reply.authorName}</strong>
-                          <span>· {reply.authorRank}</span>
-                          <span>· {formatRelativeTime(reply.createdAt)}</span>
+                        <div className="detail-author-info">
+                          <Avatar name={reply.authorName} src={reply.authorAvatar} size={26} />
+                          <div className="detail-author-text">
+                            <strong style={{ color: 'var(--ink-primary)', fontSize: 13.5 }}>
+                              {reply.authorName}
+                            </strong>
+                            <span className="detail-submeta">
+                              <span>{reply.authorRank}</span>
+                              <span>{formatRelativeTime(reply.createdAt)}</span>
+                            </span>
+                          </div>
                         </div>
                         {reply.isAccepted && (
                           <span className="badge badge-solved">
