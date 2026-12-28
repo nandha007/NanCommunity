@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// Assumed Data Model (all collections are server-owned via Express + firebase-admin/firestore for Firestore/MySQL portability):
+// - Collection users (ID: {userId} = Firebase Auth UID) -> fields: uid: string (required, immutable, <= 128), displayName: string (required, <= 80), email: string (private PII, <= 255), photoURL: string (<= 500), bio: string (<= 300), company: string (<= 100), role: string ('member'|'moderator'|'admin', server-managed), points: int, rank: string (<= 40), badges: list, postCount: int, replyCount: int, solutionCount: int, createdAt: string (immutable), updatedAt: string
+// - Collection categories (ID: {categoryId} slug) -> fields: id: string (required, immutable, <= 64), name: string (required, <= 80), description: string (required, <= 240), icon: string (<= 40), accentColor: string (<= 16), defaultPostType: string ('question'|'discussion'|'idea'|'article'), sortOrder: int, postCount: int, createdAt: string (immutable)
+// - Collection posts (ID: {postId}) -> fields: id: string (required, immutable, <= 64), type: string ('question'|'discussion'|'idea'|'article'), categoryId: string (required, <= 64), title: string (required, <= 160), body: string (required, <= 12000), tags: list (<= 5), authorId: string (required, immutable, <= 128), authorName: string (<= 80), authorAvatar: string (<= 500), authorRank: string (<= 40), status: string ('open'|'solved'|'closed'), ideaStatus: string, acceptedReplyId: string (<= 64), upvoteCount: int, replyCount: int, viewCount: int, isPinned: bool, createdAt: string (immutable), updatedAt: string
+// - Collection replies (ID: {replyId}) -> fields: id: string (required, immutable, <= 64), postId: string (required, immutable, <= 64), authorId: string (required, immutable, <= 128), authorName: string (<= 80), authorAvatar: string (<= 500), authorRank: string (<= 40), body: string (required, <= 8000), isAccepted: bool, upvoteCount: int, createdAt: string (immutable), updatedAt: string
+// - Collection votes (ID: {targetType}_{targetId}_{userId}) -> fields: id: string (required, immutable, <= 200), targetType: string ('post'|'reply'), targetId: string (required, <= 64), userId: string (required, immutable, <= 128), createdAt: string (immutable)
+// - Collection bookmarks (ID: {userId}_{postId}) -> fields: id: string (required, immutable, <= 200), userId: string (required, immutable, <= 128), postId: string (required, <= 64), createdAt: string (immutable)
+
+// Access Matrix:
+// All application reads and writes flow through the Express backend (server/index.ts -> server/repositories/FirestoreRepository.ts)
+// using firebase-admin/firestore after Firebase Auth ID token verification (adminAuth.verifyIdToken) and server-side RBAC/ownership checks.
+// Direct browser client access to Firestore is denied on every collection to protect PII (users.email), prevent role/reputation/vote tampering,
+// and preserve strict 1:1 repository portability with MySQL.
+// - Collection users -> get/list/create/update/delete: server only (direct client denied)
+// - Collection categories -> get/list/create/update/delete: server only (direct client denied)
+// - Collection posts -> get/list/create/update/delete: server only (direct client denied)
+// - Collection replies -> get/list/create/update/delete: server only (direct client denied)
+// - Collection votes -> get/list/create/update/delete: server only (direct client denied)
+// - Collection bookmarks -> get/list/create/update/delete: server only (direct client denied)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read, write: if false;
+    }
+
+    match /categories/{categoryId} {
+      allow read, write: if false;
+    }
+
+    match /posts/{postId} {
+      allow read, write: if false;
+    }
+
+    match /replies/{replyId} {
+      allow read, write: if false;
+    }
+
+    match /votes/{voteId} {
+      allow read, write: if false;
+    }
+
+    match /bookmarks/{bookmarkId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

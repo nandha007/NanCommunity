@@ -1,0 +1,366 @@
+import { Category, Post, Reply, User } from './types';
+
+const now = new Date();
+const hoursAgo = (h: number) => new Date(now.getTime() - h * 3600 * 1000).toISOString();
+
+export const SEED_USERS: User[] = [
+  {
+    uid: 'seed_team_maya',
+    displayName: 'Maya Patel',
+    email: '',
+    photoURL: '',
+    bio: 'Head of Customer Community & Enablement. Helping teams turn customer conversations into product momentum.',
+    company: 'NanCommunity Team',
+    role: 'moderator',
+    points: 420,
+    rank: 'Champion',
+    badges: ['Community Founder', 'First Topic', 'Helpful Voice', 'Problem Solver', 'Top Contributor'],
+    postCount: 3,
+    replyCount: 2,
+    solutionCount: 1,
+    createdAt: hoursAgo(240),
+    updatedAt: hoursAgo(4),
+  },
+  {
+    uid: 'seed_member_arjun',
+    displayName: 'Arjun Nair',
+    email: '',
+    photoURL: '',
+    bio: 'Solutions Architect building SaaS onboarding workflows and self-service support hubs.',
+    company: 'Northstar Ops',
+    role: 'member',
+    points: 185,
+    rank: 'Contributor',
+    badges: ['First Topic', 'Helpful Voice', 'Problem Solver', 'Top Contributor'],
+    postCount: 2,
+    replyCount: 2,
+    solutionCount: 1,
+    createdAt: hoursAgo(180),
+    updatedAt: hoursAgo(8),
+  },
+  {
+    uid: 'seed_member_claire',
+    displayName: 'Claire Bennett',
+    email: '',
+    photoURL: '',
+    bio: 'Product Manager focused on customer feedback loops and roadmap transparency.',
+    company: 'Verve Cloud',
+    role: 'member',
+    points: 95,
+    rank: 'Contributor',
+    badges: ['First Topic', 'Helpful Voice'],
+    postCount: 2,
+    replyCount: 1,
+    solutionCount: 0,
+    createdAt: hoursAgo(120),
+    updatedAt: hoursAgo(12),
+  },
+];
+
+export const SEED_CATEGORIES: Category[] = [
+  {
+    id: 'announcements',
+    name: 'Announcements',
+    description: 'Release highlights, community updates, and milestone news.',
+    icon: 'megaphone',
+    accentColor: '#1D4ED8',
+    defaultPostType: 'discussion',
+    sortOrder: 1,
+    postCount: 1,
+    createdAt: hoursAgo(240),
+  },
+  {
+    id: 'qa-support',
+    name: 'Q&A & Support',
+    description: 'Ask technical questions and get verified answers from peers and product experts.',
+    icon: 'help-circle',
+    accentColor: '#047857',
+    defaultPostType: 'question',
+    sortOrder: 2,
+    postCount: 2,
+    createdAt: hoursAgo(240),
+  },
+  {
+    id: 'product-ideas',
+    name: 'Product Ideas',
+    description: 'Submit feature requests, upvote customer priorities, and track roadmap status.',
+    icon: 'lightbulb',
+    accentColor: '#B45309',
+    defaultPostType: 'idea',
+    sortOrder: 3,
+    postCount: 2,
+    createdAt: hoursAgo(240),
+  },
+  {
+    id: 'best-practices',
+    name: 'Tips & Best Practices',
+    description: 'Share playbooks, customer workflows, and creative ways you get more value.',
+    icon: 'compass',
+    accentColor: '#0369A1',
+    defaultPostType: 'discussion',
+    sortOrder: 4,
+    postCount: 1,
+    createdAt: hoursAgo(240),
+  },
+  {
+    id: 'knowledge-base',
+    name: 'Knowledge Base',
+    description: 'Official guides, onboarding checklists, and step-by-step reference articles.',
+    icon: 'book-open',
+    accentColor: '#0F766E',
+    defaultPostType: 'article',
+    sortOrder: 5,
+    postCount: 2,
+    createdAt: hoursAgo(240),
+  },
+];
+
+export const SEED_POSTS: Post[] = [
+  {
+    id: 'welcome-to-nancommunity',
+    type: 'discussion',
+    categoryId: 'announcements',
+    title: 'Welcome to NanCommunity — Your Customer Hub for Q&A, Ideas & Guides',
+    body: `Welcome! NanCommunity is our home for connecting customers, sharing proven playbooks, solving questions together, and shaping what we build next.
+
+Here is how to get the most out of your first five minutes:
+1. Browse **Q&A & Support** to see solved questions or ask a new one — accepted answers are pinned right at the top.
+2. Visit **Product Ideas** to upvote features that matter to your team and follow their live roadmap status.
+3. Bookmark helpful guides in the **Knowledge Base** so you can jump back to them anytime.
+
+Introduce yourself below and let us know what your team is working on this quarter!`,
+    tags: ['welcome', 'getting-started', 'community'],
+    authorId: 'seed_team_maya',
+    authorName: 'Maya Patel',
+    authorAvatar: '',
+    authorRank: 'Champion',
+    status: 'open',
+    ideaStatus: '',
+    acceptedReplyId: '',
+    upvoteCount: 18,
+    replyCount: 1,
+    viewCount: 142,
+    isPinned: true,
+    createdAt: hoursAgo(72),
+    updatedAt: hoursAgo(10),
+  },
+  {
+    id: 'sso-role-mapping-question',
+    type: 'question',
+    categoryId: 'qa-support',
+    title: 'How do we automatically assign Moderator roles when onboarding support leads?',
+    body: `We are moving our customer support specialists into NanCommunity this week.
+
+Once a support lead signs in for the first time, what is the cleanest way to promote them to Moderator so they can mark accepted answers, pin announcements, and update Product Idea statuses?`,
+    tags: ['roles', 'moderation', 'onboarding'],
+    authorId: 'seed_member_arjun',
+    authorName: 'Arjun Nair',
+    authorAvatar: '',
+    authorRank: 'Contributor',
+    status: 'solved',
+    ideaStatus: '',
+    acceptedReplyId: 'reply-sso-role-1',
+    upvoteCount: 11,
+    replyCount: 1,
+    viewCount: 89,
+    isPinned: false,
+    createdAt: hoursAgo(48),
+    updatedAt: hoursAgo(24),
+  },
+  {
+    id: 'webhook-digest-question',
+    type: 'question',
+    categoryId: 'qa-support',
+    title: 'Best workflow to surface unanswered questions to our Slack support channel?',
+    body: `Our customer success team wants to ensure no community question waits more than 4 business hours without a first response.
+
+How are other teams filtering for unanswered questions and tracking response SLAs?`,
+    tags: ['sla', 'unanswered', 'workflow'],
+    authorId: 'seed_member_claire',
+    authorName: 'Claire Bennett',
+    authorAvatar: '',
+    authorRank: 'Contributor',
+    status: 'open',
+    ideaStatus: '',
+    acceptedReplyId: '',
+    upvoteCount: 7,
+    replyCount: 0,
+    viewCount: 41,
+    isPinned: false,
+    createdAt: hoursAgo(14),
+    updatedAt: hoursAgo(14),
+  },
+  {
+    id: 'idea-weekly-digest-emails',
+    type: 'idea',
+    categoryId: 'product-ideas',
+    title: 'Automated weekly community digest email for subscribed spaces',
+    body: `Customers love checking in, but busy champions often miss great discussions during sprint weeks.
+
+It would be awesome to let members subscribe to specific spaces (like Announcements or Product Ideas) and receive a clean weekly summary of top-voted ideas and newly solved Q&As.`,
+    tags: ['notifications', 'email-digest', 'engagement'],
+    authorId: 'seed_member_claire',
+    authorName: 'Claire Bennett',
+    authorAvatar: '',
+    authorRank: 'Contributor',
+    status: 'open',
+    ideaStatus: 'planned',
+    acceptedReplyId: '',
+    upvoteCount: 34,
+    replyCount: 1,
+    viewCount: 196,
+    isPinned: false,
+    createdAt: hoursAgo(60),
+    updatedAt: hoursAgo(18),
+  },
+  {
+    id: 'idea-custom-badges-milestones',
+    type: 'idea',
+    categoryId: 'product-ideas',
+    title: 'Custom community badges for beta testers and customer advisory board',
+    body: `In addition to automatic point-based ranks, we would love to award custom badges (e.g., "Beta Pioneer", "Advisory Board", "Annual Summit Speaker") directly from the Admin panel so members can showcase them on their profiles.`,
+    tags: ['gamification', 'badges', 'advocacy'],
+    authorId: 'seed_member_arjun',
+    authorName: 'Arjun Nair',
+    authorAvatar: '',
+    authorRank: 'Contributor',
+    status: 'open',
+    ideaStatus: 'in_progress',
+    acceptedReplyId: '',
+    upvoteCount: 27,
+    replyCount: 0,
+    viewCount: 128,
+    isPinned: false,
+    createdAt: hoursAgo(30),
+    updatedAt: hoursAgo(9),
+  },
+  {
+    id: 'playbook-first-90-days',
+    type: 'discussion',
+    categoryId: 'best-practices',
+    title: 'Playbook: How we deflected 38% of tier-1 support tickets in 90 days',
+    body: `When we launched our self-service customer community, three simple habits drove almost all of our ticket deflection:
+
+- **Turn every repeated support ticket into a Q&A topic** and immediately mark the verified answer so search finds it first.
+- **Seed 10–15 practical Knowledge Base checklists** focused on real customer jobs-to-be-done rather than dry feature lists.
+- **Celebrate first-time helpers** by recognizing top contributors in monthly customer newsletters.
+
+What habits have worked best for your community team?`,
+    tags: ['deflection', 'playbook', 'support'],
+    authorId: 'seed_team_maya',
+    authorName: 'Maya Patel',
+    authorAvatar: '',
+    authorRank: 'Champion',
+    status: 'open',
+    ideaStatus: '',
+    acceptedReplyId: '',
+    upvoteCount: 19,
+    replyCount: 0,
+    viewCount: 112,
+    isPinned: false,
+    createdAt: hoursAgo(36),
+    updatedAt: hoursAgo(36),
+  },
+  {
+    id: 'kb-getting-started-guide',
+    type: 'article',
+    categoryId: 'knowledge-base',
+    title: 'Getting Started: Setting Up Spaces, Roles & Ideation Workflows',
+    body: `This guide walks community admins through configuring NanCommunity for launch.
+
+### 1. Organize Your Spaces
+Keep your top-level spaces focused (5–7 spaces maximum). Pair one dedicated **Q&A & Support** space with a **Product Ideas** space and a curated **Knowledge Base** so customers never wonder where to post.
+
+### 2. Assign Moderators
+The first user to sign into NanCommunity is automatically granted **Admin** permissions. Open **Admin Panel** from your profile menu to promote teammates to **Moderator** or **Admin** and create new spaces.
+
+### 3. Close the Loop on Product Ideas
+Update each submitted idea as it moves from **Submitted → Under Review → Planned → In Progress → Shipped**. Even brief moderator updates build strong customer trust.`,
+    tags: ['admin', 'setup', 'guide'],
+    authorId: 'seed_team_maya',
+    authorName: 'Maya Patel',
+    authorAvatar: '',
+    authorRank: 'Champion',
+    status: 'open',
+    ideaStatus: '',
+    acceptedReplyId: '',
+    upvoteCount: 22,
+    replyCount: 0,
+    viewCount: 205,
+    isPinned: false,
+    createdAt: hoursAgo(90),
+    updatedAt: hoursAgo(90),
+  },
+  {
+    id: 'kb-data-portability-export',
+    type: 'article',
+    categoryId: 'knowledge-base',
+    title: 'Data Ownership & Exporting Community Records (JSON & SQL)',
+    body: `You always retain full ownership of your community data—members, spaces, topics, replies, upvotes, and bookmarks.
+
+### Exporting Your Community Snapshot
+1. Sign in with an **Admin** account.
+2. Open **Admin Panel** from the top-right user menu.
+3. Choose **Export JSON** for backups/analytics or **Export SQL** to download a ready-to-import relational dump.
+
+Because every entity uses clean, normalized IDs, your entire community archive can be backed up or moved into your own SQL database whenever your team needs it.`,
+    tags: ['export', 'backup', 'administration'],
+    authorId: 'seed_team_maya',
+    authorName: 'Maya Patel',
+    authorAvatar: '',
+    authorRank: 'Champion',
+    status: 'open',
+    ideaStatus: '',
+    acceptedReplyId: '',
+    upvoteCount: 15,
+    replyCount: 0,
+    viewCount: 118,
+    isPinned: false,
+    createdAt: hoursAgo(65),
+    updatedAt: hoursAgo(65),
+  },
+];
+
+export const SEED_REPLIES: Reply[] = [
+  {
+    id: 'reply-welcome-1',
+    postId: 'welcome-to-nancommunity',
+    authorId: 'seed_member_arjun',
+    authorName: 'Arjun Nair',
+    authorAvatar: '',
+    authorRank: 'Contributor',
+    body: 'Excited to be here! Having Q&A, Product Ideas, and Knowledge Base guides in one clean hub makes onboarding customers so much smoother.',
+    isAccepted: false,
+    upvoteCount: 4,
+    createdAt: hoursAgo(10),
+    updatedAt: hoursAgo(10),
+  },
+  {
+    id: 'reply-sso-role-1',
+    postId: 'sso-role-mapping-question',
+    authorId: 'seed_team_maya',
+    authorName: 'Maya Patel',
+    authorAvatar: '',
+    authorRank: 'Champion',
+    body: `Have your support leads sign in once with their Google account so their profile is created automatically. Then open **Admin Panel → Members**, locate each teammate, and switch their role dropdown from **Member** to **Moderator**.
+
+Moderators immediately get permissions to mark accepted answers, pin/close topics, and update Product Idea roadmap statuses.`,
+    isAccepted: true,
+    upvoteCount: 6,
+    createdAt: hoursAgo(24),
+    updatedAt: hoursAgo(24),
+  },
+  {
+    id: 'reply-idea-digest-1',
+    postId: 'idea-weekly-digest-emails',
+    authorId: 'seed_team_maya',
+    authorName: 'Maya Patel',
+    authorAvatar: '',
+    authorRank: 'Champion',
+    body: 'Thanks for sharing this, Claire! We have moved this to **Planned** on our Q2 community roadmap—per-space digest subscriptions are a top request across customer teams.',
+    isAccepted: false,
+    upvoteCount: 9,
+    createdAt: hoursAgo(18),
+    updatedAt: hoursAgo(18),
+  },
+];

@@ -1,0 +1,371 @@
+{
+  "entities": {
+    "User": {
+      "title": "Community Member Profile",
+      "description": "User profile, role, gamification points, rank, and earned badges. Maps 1:1 to MySQL `users` table.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID (primary key)",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name",
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "description": "Private email address (not exposed in public member payloads)",
+          "maxLength": 255
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Avatar image URL",
+          "maxLength": 500
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short member bio",
+          "maxLength": 300
+        },
+        "company": {
+          "type": "string",
+          "description": "Member company or team",
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "description": "Authorization role: member, moderator, or admin",
+          "pattern": "^(member|moderator|admin)$"
+        },
+        "points": {
+          "type": "integer",
+          "description": "Reputation points earned from posts, replies, upvotes, and solutions"
+        },
+        "rank": {
+          "type": "string",
+          "description": "Computed gamification rank title",
+          "maxLength": 40
+        },
+        "badges": {
+          "type": "array",
+          "description": "Earned badge identifiers"
+        },
+        "postCount": {
+          "type": "integer",
+          "description": "Total topics authored"
+        },
+        "replyCount": {
+          "type": "integer",
+          "description": "Total replies authored"
+        },
+        "solutionCount": {
+          "type": "integer",
+          "description": "Total replies marked as accepted answers"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 last update timestamp"
+        }
+      },
+      "required": ["uid", "displayName", "role", "points", "rank", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Community Category",
+      "description": "Top-level forum/space category (e.g. Q&A, Product Ideas, Knowledge Base). Maps 1:1 to MySQL `categories` table.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Category slug identifier",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Category display name",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "description": "Short summary of what belongs in this space",
+          "maxLength": 240
+        },
+        "icon": {
+          "type": "string",
+          "description": "Icon key identifier",
+          "maxLength": 40
+        },
+        "accentColor": {
+          "type": "string",
+          "description": "Hex accent color for subtle category tag styling",
+          "maxLength": 16
+        },
+        "defaultPostType": {
+          "type": "string",
+          "description": "Default post type for this space",
+          "pattern": "^(question|discussion|idea|article)$"
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Display ordering index"
+        },
+        "postCount": {
+          "type": "integer",
+          "description": "Cached count of posts in this category"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp"
+        }
+      },
+      "required": ["id", "name", "description", "defaultPostType", "sortOrder", "postCount", "createdAt"]
+    },
+    "Post": {
+      "title": "Community Topic",
+      "description": "Question, discussion, product idea, or knowledge base article. Maps 1:1 to MySQL `posts` table.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique post identifier",
+          "maxLength": 64
+        },
+        "type": {
+          "type": "string",
+          "description": "Topic kind: question, discussion, idea, or article",
+          "pattern": "^(question|discussion|idea|article)$"
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Foreign key to Category.id",
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "description": "Topic headline",
+          "maxLength": 160
+        },
+        "body": {
+          "type": "string",
+          "description": "Topic markdown/text body",
+          "maxLength": 12000
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 5 short lowercase topic tags"
+        },
+        "authorId": {
+          "type": "string",
+          "description": "Foreign key to User.uid",
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Denormalized author display name",
+          "maxLength": 80
+        },
+        "authorAvatar": {
+          "type": "string",
+          "description": "Denormalized author avatar URL",
+          "maxLength": 500
+        },
+        "authorRank": {
+          "type": "string",
+          "description": "Denormalized author rank",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "description": "Topic status: open, solved, or closed",
+          "pattern": "^(open|solved|closed)$"
+        },
+        "ideaStatus": {
+          "type": "string",
+          "description": "Product idea lifecycle status",
+          "pattern": "^(submitted|under_review|planned|in_progress|shipped|declined|)$"
+        },
+        "acceptedReplyId": {
+          "type": "string",
+          "description": "Optional foreign key to accepted Reply.id",
+          "maxLength": 64
+        },
+        "upvoteCount": {
+          "type": "integer",
+          "description": "Total upvote count"
+        },
+        "replyCount": {
+          "type": "integer",
+          "description": "Total replies count"
+        },
+        "viewCount": {
+          "type": "integer",
+          "description": "Total view count"
+        },
+        "isPinned": {
+          "type": "boolean",
+          "description": "Whether topic is pinned to the top"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 last update timestamp"
+        }
+      },
+      "required": ["id", "type", "categoryId", "title", "body", "authorId", "authorName", "status", "upvoteCount", "replyCount", "viewCount", "isPinned", "createdAt", "updatedAt"]
+    },
+    "Reply": {
+      "title": "Topic Reply",
+      "description": "Answer or comment on a community topic. Maps 1:1 to MySQL `replies` table.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique reply identifier",
+          "maxLength": 64
+        },
+        "postId": {
+          "type": "string",
+          "description": "Foreign key to Post.id",
+          "maxLength": 64
+        },
+        "authorId": {
+          "type": "string",
+          "description": "Foreign key to User.uid",
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Denormalized author display name",
+          "maxLength": 80
+        },
+        "authorAvatar": {
+          "type": "string",
+          "description": "Denormalized author avatar URL",
+          "maxLength": 500
+        },
+        "authorRank": {
+          "type": "string",
+          "description": "Denormalized author rank",
+          "maxLength": 40
+        },
+        "body": {
+          "type": "string",
+          "description": "Reply body content",
+          "maxLength": 8000
+        },
+        "isAccepted": {
+          "type": "boolean",
+          "description": "Whether marked as the accepted answer"
+        },
+        "upvoteCount": {
+          "type": "integer",
+          "description": "Total upvote count"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 last update timestamp"
+        }
+      },
+      "required": ["id", "postId", "authorId", "authorName", "body", "isAccepted", "upvoteCount", "createdAt", "updatedAt"]
+    },
+    "Vote": {
+      "title": "Upvote Record",
+      "description": "Unique user upvote on a post or reply. Deterministic ID `{targetType}_{targetId}_{userId}`. Maps 1:1 to MySQL `votes` table.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Deterministic vote key",
+          "maxLength": 200
+        },
+        "targetType": {
+          "type": "string",
+          "description": "Target entity type: post or reply",
+          "pattern": "^(post|reply)$"
+        },
+        "targetId": {
+          "type": "string",
+          "description": "Foreign key to Post.id or Reply.id",
+          "maxLength": 64
+        },
+        "userId": {
+          "type": "string",
+          "description": "Foreign key to User.uid",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp"
+        }
+      },
+      "required": ["id", "targetType", "targetId", "userId", "createdAt"]
+    },
+    "Bookmark": {
+      "title": "Saved Topic Bookmark",
+      "description": "User-saved topic bookmark. Deterministic ID `{userId}_{postId}`. Maps 1:1 to MySQL `bookmarks` table.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Deterministic bookmark key",
+          "maxLength": 200
+        },
+        "userId": {
+          "type": "string",
+          "description": "Foreign key to User.uid",
+          "maxLength": 128
+        },
+        "postId": {
+          "type": "string",
+          "description": "Foreign key to Post.id",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp"
+        }
+      },
+      "required": ["id", "userId", "postId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Community member profiles, roles, points, and badges"
+    },
+    "/categories/{categoryId}": {
+      "schema": "Category",
+      "description": "Top-level community spaces and forums"
+    },
+    "/posts/{postId}": {
+      "schema": "Post",
+      "description": "Community questions, discussions, product ideas, and knowledge base articles"
+    },
+    "/replies/{replyId}": {
+      "schema": "Reply",
+      "description": "Flat top-level replies linked via postId for 1:1 MySQL portability"
+    },
+    "/votes/{voteId}": {
+      "schema": "Vote",
+      "description": "Deduplicated upvotes on posts and replies"
+    },
+    "/bookmarks/{bookmarkId}": {
+      "schema": "Bookmark",
+      "description": "Per-user saved community topics"
+    }
+  }
+}
