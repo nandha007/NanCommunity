@@ -1,4 +1,4 @@
--- NanCommunity MySQL 8.0 Schema (Cloud SQL for MySQL compatible)
+-- NanCommunity MySQL 8.0 Schema (v2.0 — Cloud SQL for MySQL compatible)
 -- Maps 1:1 to Firestore top-level collections defined in firebase-blueprint.json
 
 CREATE TABLE IF NOT EXISTS users (
@@ -97,4 +97,38 @@ CREATE TABLE IF NOT EXISTS bookmarks (
   UNIQUE KEY uq_bookmarks_user_post (user_id, post_id),
   CONSTRAINT fk_bookmarks_post FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
   INDEX idx_bookmarks_user (user_id, created_at DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id VARCHAR(64) NOT NULL PRIMARY KEY,
+  user_id VARCHAR(128) NOT NULL,
+  type ENUM('reply', 'solution', 'idea_status', 'space_post', 'escalation') NOT NULL,
+  title VARCHAR(160) NOT NULL,
+  message VARCHAR(300) NOT NULL,
+  post_id VARCHAR(64) NOT NULL DEFAULT '',
+  actor_name VARCHAR(80) NOT NULL DEFAULT '',
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX idx_notifications_user (user_id, is_read, created_at DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id VARCHAR(200) NOT NULL PRIMARY KEY,
+  user_id VARCHAR(128) NOT NULL,
+  category_id VARCHAR(64) NOT NULL,
+  digest_frequency ENUM('instant', 'weekly') NOT NULL DEFAULT 'instant',
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  UNIQUE KEY uq_subscriptions_user_cat (user_id, category_id),
+  INDEX idx_subscriptions_cat (category_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS settings (
+  id VARCHAR(64) NOT NULL PRIMARY KEY,
+  community_name VARCHAR(80) NOT NULL DEFAULT 'NanCommunity',
+  tagline VARCHAR(200) NOT NULL DEFAULT '',
+  brand_color VARCHAR(16) NOT NULL DEFAULT '#1D4ED8',
+  announcement_banner VARCHAR(240) NOT NULL DEFAULT '',
+  webhook_url VARCHAR(500) NOT NULL DEFAULT '',
+  webhook_events JSON NOT NULL,
+  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

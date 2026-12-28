@@ -9,6 +9,7 @@ export type IdeaStatus =
   | 'in_progress'
   | 'shipped'
   | 'declined';
+export type NotificationType = 'reply' | 'solution' | 'idea_status' | 'space_post' | 'escalation';
 
 export interface UserProfile {
   uid: string;
@@ -76,7 +77,49 @@ export interface Reply {
   updatedAt: string;
 }
 
-export type NavSection = 'home' | 'qa' | 'ideas' | 'kb' | 'members';
+export interface NotificationItem {
+  id: string;
+  userId: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  postId: string;
+  actorName: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface CommunitySettings {
+  id: string;
+  communityName: string;
+  tagline: string;
+  brandColor: string;
+  announcementBanner: string;
+  webhookUrl?: string;
+  hasWebhook?: boolean;
+  webhookEvents: string[];
+  updatedAt: string;
+}
+
+export interface CommunityAnalytics {
+  totalPosts: number;
+  totalReplies: number;
+  totalMembers: number;
+  totalViews: number;
+  totalQuestions: number;
+  solvedQuestions: number;
+  unansweredQuestions: number;
+  resolutionRatePct: number;
+  avgRepliesPerTopic: number;
+  estimatedDeflectedTickets: number;
+  ideaPipeline: { status: string; label: string; count: number; votes: number }[];
+  spaceBreakdown: { id: string; name: string; accentColor: string; postCount: number; replies: number }[];
+  trendingTags: { tag: string; count: number }[];
+  topSolvers: UserProfile[];
+  unansweredQueue: Post[];
+}
+
+export type NavSection = 'home' | 'qa' | 'ideas' | 'kb' | 'members' | 'analytics';
 
 export const IDEA_STATUS_LABELS: Record<Exclude<IdeaStatus, ''>, string> = {
   submitted: 'Submitted',

@@ -3,12 +3,16 @@ import type { Firestore } from 'firebase-admin/firestore';
 import {
   Bookmark,
   Category,
+  CommunityAnalytics,
   CommunityExport,
+  CommunitySettings,
   computeBadges,
   computeRank,
+  Notification,
   Post,
   PostFilters,
   Reply,
+  SpaceSubscription,
   User,
   UserRole,
   Vote,
@@ -17,9 +21,11 @@ import {
 import { SEED_CATEGORIES, SEED_POSTS, SEED_REPLIES, SEED_USERS } from '../seedData';
 import {
   CommunityRepository,
+  computeCommunityAnalytics,
   CreateCategoryInput,
   CreatePostInput,
   CreateReplyInput,
+  DEFAULT_COMMUNITY_SETTINGS,
   UpdatePostInput,
 } from './CommunityRepository';
 
@@ -551,27 +557,196 @@ export class FirestoreRepository implements CommunityRepository {
     return snap.docs.map((d) => (d.data() as Bookmark).postId);
   }
 
+  // Notifications
+  async listNotifications(userId: string): Promise<Notification[]> {
+    // Single-field query + JS sort avoids composite Firestore index requirements
+    const snap = await this.db.collection('notifications').where('userId', '==', userId).get();
+    return snap.docs
+      .map((d) => d.data() as Notification)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 30);
+  }
+
+  async createNotification(
+    input: Omit<Notification, 'id' | 'isRead' | 'createdAt'>
+  ): Promise<Notification> {
+    const id = `notif_${genId()}`;
+    const notification: Notification = {
+      id,
+      userId: input.userId,
+      type: input.type,
+      title: input.title.trim().slice(0, 160),
+      message: input.message.trim().slice(0, 300),
+      postId: (input.postId || '').slice(0, 64),
+      actorName: (input.actorName || '').trim().slice(0, 80),
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    };
+    await this.db.collection('notifications').doc(id).set(notification);
+    return notification;
+  }
+
+  async markNotificationRead(id: string, userId: string): Promise<boolean> {
+    const ref = this.db.collection('notifications').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return false;
+    const notif = snap.data() as Notification;
+    if (notif.userId !== userId) return false;
+    if (!notif.isRead) {
+      await ref.update({ isRead: true });
+    }
+    return true;
+  }
+
+  async markAllNotificationsRead(userId: string): Promise<void> {
+    const snap = await this.db.collection('notifications').where('userId', '==', userId).get();
+    const unreadDocs = snap.docs.filter((d) => !(d.data() as Notification).isRead);
+    if (unreadDocs.length === 0) return;
+
+    const chunkSize = 400;
+    for (let i = 0; i < unreadDocs.length; i += chunkSize) {
+      const batch = this.db.batch();
+      for (const doc of unreadDocs.slice(i, i + chunkSize)) {
+        batch.update(doc.ref, { isRead: true });
+      }
+      await batch.commit();
+    }
+  }
+
+  // Space Subscriptions
+  async toggleSpaceSubscription(
+    categoryId: string,
+    userId: string
+  ): Promise<{ subscribed: boolean }> {
+    const id = `${userId}_${categoryId}`;
+    const ref = this.db.collection('subscriptions').doc(id);
+    const snap = await ref.get();
+    if (snap.exists) {
+      await ref.delete();
+      return { subscribed: false };
+    }
+    const sub: SpaceSubscription = {
+      id,
+      userId,
+      categoryId,
+      digestFrequency: 'instant',
+      createdAt: new Date().toISOString(),
+    };
+    await ref.set(sub);
+    return { subscribed: true };
+  }
+
+  async getUserSubscriptions(userId: string): Promise<string[]> {
+    const snap = await this.db.collection('subscriptions').where('userId', '==', userId).get();
+    return snap.docs.map((d) => (d.data() as SpaceSubscription).categoryId);
+  }
+
+  async listCategorySubscribers(categoryId: string): Promise<string[]> {
+    const snap = await this.db
+      .collection('subscriptions')
+      .where('categoryId', '==', categoryId)
+      .get();
+    return snap.docs.map((d) => (d.data() as SpaceSubscription).userId);
+  }
+
+  // Community Settings
+  async getSettings(): Promise<CommunitySettings> {
+    const snap = await this.db.collection('settings').doc('default').get();
+    if (!snap.exists) {
+      return {
+        ...DEFAULT_COMMUNITY_SETTINGS,
+        webhookEvents: [...DEFAULT_COMMUNITY_SETTINGS.webhookEvents],
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    const data = snap.data() as Partial<CommunitySettings>;
+    return {
+      ...DEFAULT_COMMUNITY_SETTINGS,
+      ...data,
+      id: 'default',
+      webhookEvents: Array.isArray(data.webhookEvents)
+        ? data.webhookEvents.map(String)
+        : [...DEFAULT_COMMUNITY_SETTINGS.webhookEvents],
+      updatedAt: data.updatedAt || new Date().toISOString(),
+    };
+  }
+
+  async updateSettings(
+    patch: Partial<Omit<CommunitySettings, 'id' | 'updatedAt'>>
+  ): Promise<CommunitySettings> {
+    const current = await this.getSettings();
+    const next: CommunitySettings = {
+      id: 'default',
+      communityName:
+        patch.communityName !== undefined && patch.communityName.trim()
+          ? patch.communityName.trim().slice(0, 80)
+          : current.communityName,
+      tagline:
+        patch.tagline !== undefined ? patch.tagline.trim().slice(0, 200) : current.tagline,
+      brandColor:
+        patch.brandColor !== undefined ? patch.brandColor.trim().slice(0, 16) : current.brandColor,
+      announcementBanner:
+        patch.announcementBanner !== undefined
+          ? patch.announcementBanner.trim().slice(0, 240)
+          : current.announcementBanner,
+      webhookUrl:
+        patch.webhookUrl !== undefined ? patch.webhookUrl.trim().slice(0, 500) : current.webhookUrl,
+      webhookEvents:
+        patch.webhookEvents !== undefined
+          ? patch.webhookEvents.map((e) => String(e).trim()).filter(Boolean)
+          : current.webhookEvents,
+      updatedAt: new Date().toISOString(),
+    };
+    await this.db.collection('settings').doc('default').set(next);
+    return next;
+  }
+
+  // Analytics
+  async getAnalytics(): Promise<CommunityAnalytics> {
+    const [posts, categories, users] = await Promise.all([
+      this.listPosts(),
+      this.listCategories(),
+      this.listUsers(),
+    ]);
+    return computeCommunityAnalytics(posts, categories, users);
+  }
+
   async exportAllData(): Promise<CommunityExport> {
-    const [usersSnap, catsSnap, postsSnap, repliesSnap, votesSnap, bookmarksSnap] =
-      await Promise.all([
-        this.db.collection('users').get(),
-        this.db.collection('categories').get(),
-        this.db.collection('posts').get(),
-        this.db.collection('replies').get(),
-        this.db.collection('votes').get(),
-        this.db.collection('bookmarks').get(),
-      ]);
+    const [
+      usersSnap,
+      catsSnap,
+      postsSnap,
+      repliesSnap,
+      votesSnap,
+      bookmarksSnap,
+      notificationsSnap,
+      subscriptionsSnap,
+      settingsSnap,
+    ] = await Promise.all([
+      this.db.collection('users').get(),
+      this.db.collection('categories').get(),
+      this.db.collection('posts').get(),
+      this.db.collection('replies').get(),
+      this.db.collection('votes').get(),
+      this.db.collection('bookmarks').get(),
+      this.db.collection('notifications').get(),
+      this.db.collection('subscriptions').get(),
+      this.db.collection('settings').get(),
+    ]);
 
     return {
       exportedAt: new Date().toISOString(),
       sourceDriver: 'firestore',
-      schemaVersion: '1.0.0',
+      schemaVersion: '2.0.0',
       users: usersSnap.docs.map((d) => d.data() as User),
       categories: catsSnap.docs.map((d) => d.data() as Category),
       posts: postsSnap.docs.map((d) => d.data() as Post),
       replies: repliesSnap.docs.map((d) => d.data() as Reply),
       votes: votesSnap.docs.map((d) => d.data() as Vote),
       bookmarks: bookmarksSnap.docs.map((d) => d.data() as Bookmark),
+      notifications: notificationsSnap.docs.map((d) => d.data() as Notification),
+      subscriptions: subscriptionsSnap.docs.map((d) => d.data() as SpaceSubscription),
+      settings: settingsSnap.docs.map((d) => d.data() as CommunitySettings),
     };
   }
 }

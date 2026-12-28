@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   Award,
+  BarChart3,
+  Bell,
   Bookmark,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -14,7 +17,9 @@ import {
   Home,
   Lightbulb,
   LogOut,
+  Megaphone,
   MessageSquare,
+  Palette,
   Pin,
   Plus,
   Search,
@@ -25,10 +30,13 @@ import {
 } from 'lucide-react';
 import {
   Category,
+  CommunityAnalytics,
+  CommunitySettings,
   formatRelativeTime,
   IDEA_STATUS_LABELS,
   IdeaStatus,
   NavSection,
+  NotificationItem,
   Post,
   PostType,
   UserProfile,
@@ -45,6 +53,41 @@ import { Avatar } from './components/Avatar';
 import { NewTopicModal } from './components/NewTopicModal';
 import { TopicDetailModal } from './components/TopicDetailModal';
 import { AdminModal } from './components/AdminModal';
+import { NotificationBell } from './components/NotificationBell';
+import { AnalyticsView } from './components/AnalyticsView';
+
+function parseHex(hex: string): [number, number, number] | null {
+  const clean = hex.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function toHex(r: number, g: number, b: number): string {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return `#${[clamp(r), clamp(g), clamp(b)]
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
+function darkenHex(hex: string, factor = 0.16): string {
+  const rgb = parseHex(hex);
+  if (!rgb) return hex;
+  return toHex(rgb[0] * (1 - factor), rgb[1] * (1 - factor), rgb[2] * (1 - factor));
+}
+
+function tintHex(hex: string, factor = 0.92): string {
+  const rgb = parseHex(hex);
+  if (!rgb) return hex;
+  return toHex(
+    rgb[0] + (255 - rgb[0]) * factor,
+    rgb[1] + (255 - rgb[1]) * factor,
+    rgb[2] + (255 - rgb[2]) * factor
+  );
+}
 
 export const App: React.FC = () => {
   const [section, setSection] = useState<NavSection>('home');
@@ -52,6 +95,12 @@ export const App: React.FC = () => {
   const [posts, setPosts] = useState<Post[]>([]);
   const [members, setMembers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const [settings, setSettings] = useState<CommunitySettings | null>(null);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+
+  const [analytics, setAnalytics] = useState<CommunityAnalytics | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
 
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [quickFilter, setQuickFilter] = useState<'all' | 'unanswered' | 'solved' | 'saved'>('all');
@@ -62,6 +111,8 @@ export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [votedKeys, setVotedKeys] = useState<Set<string>>(new Set());
   const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set());
+  const [subscribedIds, setSubscribedIds] = useState<Set<string>>(new Set());
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [authNotice, setAuthNotice] = useState<{ text: string; showBrowserLink?: boolean } | null>(
     null
   );
@@ -70,11 +121,34 @@ export const App: React.FC = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [showNewModal, setShowNewModal] = useState(false);
   const [activePostId, setActivePostId] = useState<string | null>(null);
-  const [adminTab, setAdminTab] = useState<'profile' | 'spaces' | 'members' | 'export' | null>(
-    null
-  );
+  const [adminTab, setAdminTab] = useState<
+    'profile' | 'spaces' | 'members' | 'branding' | 'export' | null
+  >(null);
 
   const searchRef = useRef<HTMLInputElement>(null);
+
+  // Fetch public community branding & settings on mount
+  useEffect(() => {
+    api
+      .getSettings()
+      .then(({ settings: loaded }) => setSettings(loaded))
+      .catch((err) => console.error('Failed to load community settings:', err));
+  }, []);
+
+  // Dynamically apply brand color & document title
+  useEffect(() => {
+    if (!settings) return;
+    if (settings.communityName?.trim()) {
+      document.title = settings.communityName.trim();
+    }
+    if (settings.brandColor && /^#[0-9a-fA-F]{6}$/.test(settings.brandColor)) {
+      const root = document.documentElement;
+      root.style.setProperty('--brand', settings.brandColor);
+      root.style.setProperty('--brand-hover', darkenHex(settings.brandColor, 0.16));
+      root.style.setProperty('--brand-soft', tintHex(settings.brandColor, 0.92));
+      root.style.setProperty('--brand-border', tintHex(settings.brandColor, 0.72));
+    }
+  }, [settings]);
 
   const loadAccountState = useCallback(async () => {
     try {
@@ -82,6 +156,11 @@ export const App: React.FC = () => {
       setCurrentUser(data.user);
       setVotedKeys(new Set(data.votes));
       setBookmarkedIds(new Set(data.bookmarks));
+      setSubscribedIds(new Set(data.subscriptions || []));
+      api
+        .listNotifications()
+        .then((res) => setNotifications(res.notifications))
+        .catch((err) => console.error('Failed to load notifications:', err));
     } catch (err) {
       console.error('Failed to sync member profile:', err);
     }
@@ -95,6 +174,8 @@ export const App: React.FC = () => {
         setCurrentUser(null);
         setVotedKeys(new Set());
         setBookmarkedIds(new Set());
+        setSubscribedIds(new Set());
+        setNotifications([]);
       }
     });
     return () => unsub();
@@ -141,15 +222,29 @@ export const App: React.FC = () => {
     }
   }, [section, selectedCategory, quickFilter, ideaFilter, searchQuery, sortBy]);
 
+  const loadAnalytics = useCallback(async () => {
+    setAnalyticsLoading(true);
+    try {
+      const { analytics: data } = await api.getAnalytics();
+      setAnalytics(data);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Unable to load community insights.');
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadCommunityData();
   }, [loadCommunityData]);
 
   useEffect(() => {
-    if (section !== 'members') {
+    if (section === 'analytics') {
+      loadAnalytics();
+    } else if (section !== 'members') {
       loadPosts();
     }
-  }, [section, loadPosts]);
+  }, [section, loadPosts, loadAnalytics]);
 
   // Keyboard shortcut `/` focuses search
   useEffect(() => {
@@ -230,6 +325,56 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleToggleSubscription = async (categoryId: string) => {
+    const ok = await ensureSignedIn();
+    if (!ok) return;
+    try {
+      const res = await api.toggleSpaceSubscription(categoryId);
+      setSubscribedIds((prev) => {
+        const next = new Set(prev);
+        if (res.subscribed) next.add(categoryId);
+        else next.delete(categoryId);
+        return next;
+      });
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Unable to update space subscription.');
+    }
+  };
+
+  const handleMarkNotificationRead = async (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    try {
+      await api.markNotificationRead(id);
+    } catch (err) {
+      console.error('Failed to mark notification read:', err);
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    try {
+      await api.markAllNotificationsRead();
+    } catch (err) {
+      console.error('Failed to mark all notifications read:', err);
+    }
+  };
+
+  const handleEscalatePost = async (postId: string) => {
+    const ok = await ensureSignedIn();
+    if (!ok) return null;
+    try {
+      const result = await api.escalatePost(postId);
+      api
+        .listNotifications()
+        .then((res) => setNotifications(res.notifications))
+        .catch(() => {});
+      return result;
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Unable to escalate topic.');
+      return null;
+    }
+  };
+
   const handleSignOut = async () => {
     setMenuOpen(false);
     await signOutUser();
@@ -240,6 +385,8 @@ export const App: React.FC = () => {
     categories.forEach((c) => map.set(c.id, c));
     return map;
   }, [categories]);
+
+  const activeCategory = selectedCategory ? categoryMap.get(selectedCategory) : undefined;
 
   const stats = useMemo(() => {
     const totalTopics = categories.reduce((sum, c) => sum + c.postCount, 0) || posts.length;
@@ -256,18 +403,23 @@ export const App: React.FC = () => {
       ? 'question'
       : categoryMap.get(selectedCategory)?.defaultPostType || 'question';
 
+  const communityName = settings?.communityName?.trim() || 'NanCommunity';
+  const brandInitial = communityName.charAt(0).toUpperCase() || 'N';
+
   const navItems: { id: NavSection; label: string; icon: React.ReactNode }[] = [
     { id: 'home', label: 'Community', icon: <Home size={16} /> },
     { id: 'qa', label: 'Q&A', icon: <HelpCircle size={16} /> },
     { id: 'ideas', label: 'Ideas', icon: <Lightbulb size={16} /> },
     { id: 'kb', label: 'Knowledge Base', icon: <BookOpen size={16} /> },
     { id: 'members', label: 'Members', icon: <Users size={16} /> },
+    { id: 'analytics', label: 'Insights', icon: <BarChart3 size={16} /> },
   ];
 
   const heroCopy: Record<NavSection, { title: string; subtitle: string }> = {
     home: {
-      title: 'Welcome to NanCommunity',
+      title: `Welcome to ${communityName}`,
       subtitle:
+        settings?.tagline?.trim() ||
         'Find verified answers, vote on upcoming product ideas, and learn proven workflows from fellow customers.',
     },
     qa: {
@@ -287,13 +439,36 @@ export const App: React.FC = () => {
     },
     members: {
       title: 'Community Leaderboard',
+      subtitle: `Recognizing our most helpful customers, problem solvers, and contributors across ${communityName}.`,
+    },
+    analytics: {
+      title: 'Community Insights & Deflection',
       subtitle:
-        'Recognizing our most helpful customers, problem solvers, and contributors across NanCommunity.',
+        'Track question resolution rates, self-service ticket deflection, idea pipeline momentum, and unanswered topics.',
     },
   };
 
   return (
     <div>
+      {/* Global Announcement Banner */}
+      {settings?.announcementBanner?.trim() && !bannerDismissed && (
+        <div className="announcement-bar" role="status">
+          <div className="announcement-inner">
+            <span className="announcement-text">
+              <Megaphone size={14} style={{ flexShrink: 0 }} />
+              <span>{settings.announcementBanner}</span>
+            </span>
+            <button
+              className="announcement-dismiss"
+              onClick={() => setBannerDismissed(true)}
+              aria-label="Dismiss announcement"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Navigation */}
       <header className="topbar">
         <div className="topbar-inner">
@@ -306,8 +481,8 @@ export const App: React.FC = () => {
                 setQuickFilter('all');
               }}
             >
-              <span className="brand-mark">N</span>
-              <span className="brand-name">NanCommunity</span>
+              <span className="brand-mark">{brandInitial}</span>
+              <span className="brand-name">{communityName}</span>
             </button>
 
             <nav className="nav-tabs" aria-label="Main navigation">
@@ -335,6 +510,15 @@ export const App: React.FC = () => {
             >
               <Plus size={15} /> New Topic
             </button>
+
+            {currentUser && (
+              <NotificationBell
+                notifications={notifications}
+                onMarkRead={handleMarkNotificationRead}
+                onMarkAllRead={handleMarkAllNotificationsRead}
+                onSelectPost={(postId) => setActivePostId(postId)}
+              />
+            )}
 
             {currentUser ? (
               <div className="user-menu-wrap">
@@ -388,6 +572,15 @@ export const App: React.FC = () => {
                           }}
                         >
                           <Settings size={15} /> Admin Panel
+                        </button>
+                        <button
+                          className="dropdown-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setAdminTab('branding');
+                          }}
+                        >
+                          <Palette size={15} /> Branding & Webhooks
                         </button>
                         <button
                           className="dropdown-item"
@@ -482,7 +675,7 @@ export const App: React.FC = () => {
             <h1 className="hero-title">{heroCopy[section].title}</h1>
             <p className="hero-subtitle">{heroCopy[section].subtitle}</p>
 
-            {section !== 'members' && (
+            {section !== 'members' && section !== 'analytics' && (
               <div className="search-wrap">
                 <Search size={17} className="search-icon" />
                 <input
@@ -535,25 +728,43 @@ export const App: React.FC = () => {
                 onClick={() => setSelectedCategory('')}
               >
                 <span className="space-left">
-                  <span className="space-dot" style={{ background: '#1D4ED8' }} />
+                  <span className="space-dot" style={{ background: 'var(--brand)' }} />
                   <span className="space-name">All Spaces</span>
                 </span>
                 <span className="space-count">{stats.totalTopics}</span>
               </button>
 
-              {categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  className={`space-item ${selectedCategory === cat.id ? 'active' : ''}`}
-                  onClick={() => setSelectedCategory(cat.id)}
-                >
-                  <span className="space-left">
-                    <span className="space-dot" style={{ background: cat.accentColor }} />
-                    <span className="space-name">{cat.name}</span>
-                  </span>
-                  <span className="space-count">{cat.postCount}</span>
-                </button>
-              ))}
+              {categories.map((cat) => {
+                const isFollowing = subscribedIds.has(cat.id);
+                return (
+                  <div key={cat.id} className="space-row">
+                    <button
+                      className={`space-item ${selectedCategory === cat.id ? 'active' : ''}`}
+                      onClick={() => setSelectedCategory(cat.id)}
+                    >
+                      <span className="space-left">
+                        <span className="space-dot" style={{ background: cat.accentColor }} />
+                        <span className="space-name">{cat.name}</span>
+                      </span>
+                      <span className="space-count">{cat.postCount}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`follow-btn ${isFollowing ? 'following' : ''}`}
+                      onClick={() => handleToggleSubscription(cat.id)}
+                      aria-label={isFollowing ? `Unfollow ${cat.name}` : `Follow ${cat.name}`}
+                      title={
+                        isFollowing
+                          ? `Following ${cat.name} — click to unfollow`
+                          : `Follow ${cat.name} for updates`
+                      }
+                    >
+                      {isFollowing ? <Check size={12} /> : <Bell size={12} />}
+                      <span>{isFollowing ? 'Following' : 'Follow'}</span>
+                    </button>
+                  </div>
+                );
+              })}
             </div>
 
             {members.length > 0 && (
@@ -594,8 +805,16 @@ export const App: React.FC = () => {
 
         {/* Primary Panel */}
         <div>
-          {/* Members Leaderboard View */}
-          {section === 'members' ? (
+          {/* Insights / Analytics View */}
+          {section === 'analytics' ? (
+            <AnalyticsView
+              analytics={analytics}
+              loading={analyticsLoading}
+              onSelectPost={(postId) => setActivePostId(postId)}
+              onRefresh={loadAnalytics}
+            />
+          ) : section === 'members' ? (
+            /* Members Leaderboard View */
             <div className="members-grid">
               {members.map((m, idx) => (
                 <article key={m.uid} className="member-card">
@@ -624,7 +843,7 @@ export const App: React.FC = () => {
                   </div>
 
                   <p className="member-bio">
-                    {m.bio || 'Active member of the NanCommunity customer network.'}
+                    {m.bio || `Active member of the ${communityName} customer network.`}
                   </p>
 
                   <div className="member-metrics">
@@ -715,6 +934,49 @@ export const App: React.FC = () => {
           ) : (
             /* Feed, Q&A, and Product Ideas Views */
             <>
+              {section === 'home' && activeCategory && (
+                <div className="space-banner">
+                  <div className="space-banner-info">
+                    <span
+                      className="space-dot"
+                      style={{
+                        background: activeCategory.accentColor,
+                        width: 10,
+                        height: 10,
+                      }}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: 15.5, color: 'var(--ink-primary)' }}>
+                        {activeCategory.name}
+                      </div>
+                      {activeCategory.description && (
+                        <div style={{ fontSize: 13, color: 'var(--ink-muted)' }}>
+                          {activeCategory.description}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`follow-btn ${
+                      subscribedIds.has(activeCategory.id) ? 'following' : ''
+                    }`}
+                    style={{ padding: '6px 12px', fontSize: 13 }}
+                    onClick={() => handleToggleSubscription(activeCategory.id)}
+                  >
+                    {subscribedIds.has(activeCategory.id) ? (
+                      <>
+                        <Check size={14} /> Following Space
+                      </>
+                    ) : (
+                      <>
+                        <Bell size={14} /> Follow Space
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
               <div className="filter-bar">
                 {section === 'ideas' ? (
                   <div className="pill-group">
@@ -920,6 +1182,7 @@ export const App: React.FC = () => {
           onClose={() => setActivePostId(null)}
           onToggleVote={handleToggleVote}
           onToggleBookmark={handleToggleBookmark}
+          onEscalate={handleEscalatePost}
           ensureSignedIn={ensureSignedIn}
           onPostUpdated={(updated) => {
             setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
@@ -938,6 +1201,7 @@ export const App: React.FC = () => {
           currentUser={currentUser}
           categories={categories}
           members={members}
+          settings={settings}
           onClose={() => setAdminTab(null)}
           onUserUpdated={(user) => {
             setCurrentUser(user);
@@ -947,6 +1211,10 @@ export const App: React.FC = () => {
           onMemberRoleUpdated={(member) =>
             setMembers((prev) => prev.map((m) => (m.uid === member.uid ? member : m)))
           }
+          onSettingsUpdated={(updated) => {
+            setSettings(updated);
+            setBannerDismissed(false);
+          }}
         />
       )}
     </div>

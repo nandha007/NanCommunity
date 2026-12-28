@@ -3,6 +3,7 @@ import {
   Bookmark,
   CheckCircle2,
   ChevronUp,
+  LifeBuoy,
   Lock,
   Pin,
   Send,
@@ -21,6 +22,8 @@ import {
 } from '../types';
 import { api } from '../lib/api';
 import { Avatar } from './Avatar';
+import { MarkdownRenderer } from './MarkdownRenderer';
+import { MarkdownToolbar } from './MarkdownToolbar';
 
 interface TopicDetailModalProps {
   postId: string;
@@ -34,6 +37,7 @@ interface TopicDetailModalProps {
   onToggleVote: (targetType: 'post' | 'reply', targetId: string) => Promise<number | null>;
   onToggleBookmark: (postId: string) => Promise<void>;
   ensureSignedIn: () => Promise<boolean>;
+  onEscalate?: (postId: string) => Promise<{ escalated: boolean; webhookDispatched: boolean; summary: string } | null>;
 }
 
 export const TopicDetailModal: React.FC<TopicDetailModalProps> = ({
@@ -48,17 +52,21 @@ export const TopicDetailModal: React.FC<TopicDetailModalProps> = ({
   onToggleVote,
   onToggleBookmark,
   ensureSignedIn,
+  onEscalate,
 }) => {
   const [post, setPost] = useState<Post | null>(null);
   const [replies, setReplies] = useState<Reply[]>([]);
   const [loading, setLoading] = useState(true);
   const [replyText, setReplyText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [escalating, setEscalating] = useState(false);
+  const [escalationNotice, setEscalationNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setEscalationNotice(null);
     api
       .getPostDetail(postId)
       .then((data) => {
@@ -181,6 +189,47 @@ export const TopicDetailModal: React.FC<TopicDetailModalProps> = ({
     }
   };
 
+  const handleEscalate = async () => {
+    if (!post || !onEscalate || escalating) return;
+    setError(null);
+    setEscalationNotice(null);
+    setEscalating(true);
+    try {
+      const result = await onEscalate(post.id);
+      if (!result) return;
+
+      let copied = false;
+      if (result.summary) {
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(result.summary);
+            copied = true;
+          }
+        } catch {
+          copied = false;
+        }
+      }
+
+      if (result.webhookDispatched && copied) {
+        setEscalationNotice(
+          'Escalated to Support: webhook dispatched and ticket summary copied to clipboard.'
+        );
+      } else if (result.webhookDispatched) {
+        setEscalationNotice('Escalated to Support: webhook dispatched to your support endpoint.');
+      } else if (copied) {
+        setEscalationNotice(
+          'Escalated to Support: ticket summary copied to clipboard (no webhook configured).'
+        );
+      } else {
+        setEscalationNotice('Escalated to Support: escalation logged.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to escalate topic to support.');
+    } finally {
+      setEscalating(false);
+    }
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Topic details">
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
@@ -244,7 +293,7 @@ export const TopicDetailModal: React.FC<TopicDetailModalProps> = ({
                     </button>
                   </div>
 
-                  <div className="prose">{post.body}</div>
+                  <MarkdownRenderer content={post.body} />
 
                   {post.tags.length > 0 && (
                     <div className="pill-group" style={{ marginTop: 14 }}>
@@ -300,6 +349,17 @@ export const TopicDetailModal: React.FC<TopicDetailModalProps> = ({
                           ))}
                         </select>
                       )}
+                      {post.type === 'question' && post.status !== 'solved' && onEscalate && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={handleEscalate}
+                          disabled={escalating}
+                        >
+                          <LifeBuoy size={14} />{' '}
+                          {escalating ? 'Escalating...' : 'Escalate to Support'}
+                        </button>
+                      )}
                     </>
                   )}
                   <button
@@ -308,6 +368,30 @@ export const TopicDetailModal: React.FC<TopicDetailModalProps> = ({
                     onClick={handleDeletePost}
                   >
                     <Trash2 size={14} /> Delete Topic
+                  </button>
+                </div>
+              )}
+
+              {escalationNotice && (
+                <div
+                  className="notice-box"
+                  role="status"
+                  style={{
+                    marginBottom: 16,
+                    background: 'var(--emerald-soft)',
+                    borderColor: 'var(--emerald-border)',
+                    color: 'var(--emerald)',
+                  }}
+                >
+                  <span>{escalationNotice}</span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setEscalationNotice(null)}
+                    aria-label="Dismiss escalation notice"
+                    style={{ color: 'inherit', padding: '2px 6px' }}
+                  >
+                    <X size={14} />
                   </button>
                 </div>
               )}
@@ -345,8 +429,8 @@ export const TopicDetailModal: React.FC<TopicDetailModalProps> = ({
                         )}
                       </div>
 
-                      <div className="prose" style={{ fontSize: 14.5 }}>
-                        {reply.body}
+                      <div style={{ fontSize: 14.5 }}>
+                        <MarkdownRenderer content={reply.body} />
                       </div>
 
                       <div className="reply-actions">
@@ -396,13 +480,12 @@ export const TopicDetailModal: React.FC<TopicDetailModalProps> = ({
                   <form onSubmit={handleReplySubmit} style={{ marginTop: 18 }}>
                     <div className="field" style={{ marginBottom: 10 }}>
                       <label htmlFor="reply-box">Add your reply</label>
-                      <textarea
+                      <MarkdownToolbar
                         id="reply-box"
-                        className="textarea"
-                        style={{ minHeight: 96 }}
+                        minHeight={96}
                         placeholder="Write a helpful answer, workaround, or follow-up question..."
                         value={replyText}
-                        onChange={(e) => setReplyText(e.target.value)}
+                        onChange={setReplyText}
                         required
                       />
                     </div>

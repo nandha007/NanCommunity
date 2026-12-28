@@ -145,6 +145,52 @@ export function generateMySqlDump(data: CommunityExport): string {
       ].join(', ')});`
     );
   }
+  lines.push('');
+
+  for (const n of data.notifications || []) {
+    lines.push(
+      `INSERT INTO notifications (id, user_id, type, title, message, post_id, actor_name, is_read, created_at) VALUES (${[
+        sqlStr(n.id),
+        sqlStr(n.userId),
+        sqlStr(n.type),
+        sqlStr(n.title),
+        sqlStr(n.message),
+        sqlStr(n.postId || ''),
+        sqlStr(n.actorName || ''),
+        n.isRead ? 1 : 0,
+        sqlDate(n.createdAt),
+      ].join(', ')}) ON DUPLICATE KEY UPDATE is_read=VALUES(is_read);`
+    );
+  }
+  lines.push('');
+
+  for (const s of data.subscriptions || []) {
+    lines.push(
+      `INSERT INTO subscriptions (id, user_id, category_id, digest_frequency, created_at) VALUES (${[
+        sqlStr(s.id),
+        sqlStr(s.userId),
+        sqlStr(s.categoryId),
+        sqlStr(s.digestFrequency || 'instant'),
+        sqlDate(s.createdAt),
+      ].join(', ')}) ON DUPLICATE KEY UPDATE digest_frequency=VALUES(digest_frequency);`
+    );
+  }
+  lines.push('');
+
+  for (const cfg of data.settings || []) {
+    lines.push(
+      `INSERT INTO settings (id, community_name, tagline, brand_color, announcement_banner, webhook_url, webhook_events, updated_at) VALUES (${[
+        sqlStr(cfg.id || 'default'),
+        sqlStr(cfg.communityName || 'NanCommunity'),
+        sqlStr(cfg.tagline || ''),
+        sqlStr(cfg.brandColor || '#1D4ED8'),
+        sqlStr(cfg.announcementBanner || ''),
+        sqlStr(cfg.webhookUrl || ''),
+        sqlStr(JSON.stringify(cfg.webhookEvents || [])),
+        sqlDate(cfg.updatedAt),
+      ].join(', ')}) ON DUPLICATE KEY UPDATE community_name=VALUES(community_name), tagline=VALUES(tagline), brand_color=VALUES(brand_color), announcement_banner=VALUES(announcement_banner), webhook_url=VALUES(webhook_url), webhook_events=VALUES(webhook_events), updated_at=VALUES(updated_at);`
+    );
+  }
 
   lines.push('', 'SET FOREIGN_KEY_CHECKS = 1;', '');
   return lines.join('\n');

@@ -5,12 +5,16 @@ import mysql, { Pool, RowDataPacket } from 'mysql2/promise';
 import {
   Bookmark,
   Category,
+  CommunityAnalytics,
   CommunityExport,
+  CommunitySettings,
   computeBadges,
   computeRank,
+  Notification,
   Post,
   PostFilters,
   Reply,
+  SpaceSubscription,
   User,
   UserRole,
   Vote,
@@ -19,9 +23,11 @@ import {
 import { SEED_CATEGORIES, SEED_POSTS, SEED_REPLIES, SEED_USERS } from '../seedData';
 import {
   CommunityRepository,
+  computeCommunityAnalytics,
   CreateCategoryInput,
   CreatePostInput,
   CreateReplyInput,
+  DEFAULT_COMMUNITY_SETTINGS,
   UpdatePostInput,
 } from './CommunityRepository';
 
@@ -110,6 +116,37 @@ const mapReply = (r: RowDataPacket): Reply => ({
   isAccepted: Boolean(r.is_accepted),
   upvoteCount: Number(r.upvote_count || 0),
   createdAt: toIso(r.created_at),
+  updatedAt: toIso(r.updated_at),
+});
+
+const mapNotification = (r: RowDataPacket): Notification => ({
+  id: r.id,
+  userId: r.user_id,
+  type: r.type,
+  title: r.title,
+  message: r.message,
+  postId: r.post_id || '',
+  actorName: r.actor_name || '',
+  isRead: Boolean(r.is_read),
+  createdAt: toIso(r.created_at),
+});
+
+const mapSubscription = (r: RowDataPacket): SpaceSubscription => ({
+  id: r.id,
+  userId: r.user_id,
+  categoryId: r.category_id,
+  digestFrequency: r.digest_frequency === 'weekly' ? 'weekly' : 'instant',
+  createdAt: toIso(r.created_at),
+});
+
+const mapSettings = (r: RowDataPacket): CommunitySettings => ({
+  id: r.id || 'default',
+  communityName: r.community_name || DEFAULT_COMMUNITY_SETTINGS.communityName,
+  tagline: r.tagline ?? DEFAULT_COMMUNITY_SETTINGS.tagline,
+  brandColor: r.brand_color || DEFAULT_COMMUNITY_SETTINGS.brandColor,
+  announcementBanner: r.announcement_banner || '',
+  webhookUrl: r.webhook_url || '',
+  webhookEvents: parseJsonArray(r.webhook_events),
   updatedAt: toIso(r.updated_at),
 });
 
@@ -520,19 +557,208 @@ export class MySqlRepository implements CommunityRepository {
     return rows.map((r) => String(r.post_id));
   }
 
+  // Notifications
+  async listNotifications(userId: string): Promise<Notification[]> {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30',
+      [userId]
+    );
+    return rows.map(mapNotification);
+  }
+
+  async createNotification(
+    input: Omit<Notification, 'id' | 'isRead' | 'createdAt'>
+  ): Promise<Notification> {
+    const id = `notif_${genId()}`;
+    const now = new Date();
+    const notification: Notification = {
+      id,
+      userId: input.userId,
+      type: input.type,
+      title: input.title.trim().slice(0, 160),
+      message: input.message.trim().slice(0, 300),
+      postId: (input.postId || '').slice(0, 64),
+      actorName: (input.actorName || '').trim().slice(0, 80),
+      isRead: false,
+      createdAt: now.toISOString(),
+    };
+    await this.pool.execute(
+      `INSERT INTO notifications (id, user_id, type, title, message, post_id, actor_name, is_read, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      [
+        notification.id,
+        notification.userId,
+        notification.type,
+        notification.title,
+        notification.message,
+        notification.postId,
+        notification.actorName,
+        now,
+      ]
+    );
+    return notification;
+  }
+
+  async markNotificationRead(id: string, userId: string): Promise<boolean> {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      'SELECT id FROM notifications WHERE id = ? AND user_id = ?',
+      [id, userId]
+    );
+    if (rows.length === 0) return false;
+    await this.pool.execute(
+      'UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?',
+      [id, userId]
+    );
+    return true;
+  }
+
+  async markAllNotificationsRead(userId: string): Promise<void> {
+    await this.pool.execute(
+      'UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0',
+      [userId]
+    );
+  }
+
+  // Space Subscriptions
+  async toggleSpaceSubscription(
+    categoryId: string,
+    userId: string
+  ): Promise<{ subscribed: boolean }> {
+    const id = `${userId}_${categoryId}`;
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      'SELECT id FROM subscriptions WHERE id = ?',
+      [id]
+    );
+    if (rows.length > 0) {
+      await this.pool.execute('DELETE FROM subscriptions WHERE id = ?', [id]);
+      return { subscribed: false };
+    }
+    await this.pool.execute(
+      `INSERT INTO subscriptions (id, user_id, category_id, digest_frequency, created_at)
+       VALUES (?, ?, ?, 'instant', ?)`,
+      [id, userId, categoryId, new Date()]
+    );
+    return { subscribed: true };
+  }
+
+  async getUserSubscriptions(userId: string): Promise<string[]> {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      'SELECT category_id FROM subscriptions WHERE user_id = ?',
+      [userId]
+    );
+    return rows.map((r) => String(r.category_id));
+  }
+
+  async listCategorySubscribers(categoryId: string): Promise<string[]> {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      'SELECT user_id FROM subscriptions WHERE category_id = ?',
+      [categoryId]
+    );
+    return rows.map((r) => String(r.user_id));
+  }
+
+  // Community Settings
+  async getSettings(): Promise<CommunitySettings> {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT * FROM settings WHERE id = 'default' LIMIT 1`
+    );
+    if (!rows[0]) {
+      return {
+        ...DEFAULT_COMMUNITY_SETTINGS,
+        webhookEvents: [...DEFAULT_COMMUNITY_SETTINGS.webhookEvents],
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    return mapSettings(rows[0]);
+  }
+
+  async updateSettings(
+    patch: Partial<Omit<CommunitySettings, 'id' | 'updatedAt'>>
+  ): Promise<CommunitySettings> {
+    const current = await this.getSettings();
+    const now = new Date();
+    const next: CommunitySettings = {
+      id: 'default',
+      communityName:
+        patch.communityName !== undefined && patch.communityName.trim()
+          ? patch.communityName.trim().slice(0, 80)
+          : current.communityName,
+      tagline:
+        patch.tagline !== undefined ? patch.tagline.trim().slice(0, 200) : current.tagline,
+      brandColor:
+        patch.brandColor !== undefined ? patch.brandColor.trim().slice(0, 16) : current.brandColor,
+      announcementBanner:
+        patch.announcementBanner !== undefined
+          ? patch.announcementBanner.trim().slice(0, 240)
+          : current.announcementBanner,
+      webhookUrl:
+        patch.webhookUrl !== undefined ? patch.webhookUrl.trim().slice(0, 500) : current.webhookUrl,
+      webhookEvents:
+        patch.webhookEvents !== undefined
+          ? patch.webhookEvents.map((e) => String(e).trim()).filter(Boolean)
+          : current.webhookEvents,
+      updatedAt: now.toISOString(),
+    };
+    await this.pool.execute(
+      `INSERT INTO settings (id, community_name, tagline, brand_color, announcement_banner, webhook_url, webhook_events, updated_at)
+       VALUES ('default', ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         community_name = VALUES(community_name),
+         tagline = VALUES(tagline),
+         brand_color = VALUES(brand_color),
+         announcement_banner = VALUES(announcement_banner),
+         webhook_url = VALUES(webhook_url),
+         webhook_events = VALUES(webhook_events),
+         updated_at = VALUES(updated_at)`,
+      [
+        next.communityName,
+        next.tagline,
+        next.brandColor,
+        next.announcementBanner,
+        next.webhookUrl,
+        JSON.stringify(next.webhookEvents),
+        now,
+      ]
+    );
+    return next;
+  }
+
+  // Analytics
+  async getAnalytics(): Promise<CommunityAnalytics> {
+    const [posts, categories, users] = await Promise.all([
+      this.listPosts(),
+      this.listCategories(),
+      this.listUsers(),
+    ]);
+    return computeCommunityAnalytics(posts, categories, users);
+  }
+
   async exportAllData(): Promise<CommunityExport> {
-    const [users, categories, posts, [replyRows], [voteRows], [bookmarkRows]] = await Promise.all([
+    const [
+      users,
+      categories,
+      posts,
+      [replyRows],
+      [voteRows],
+      [bookmarkRows],
+      [notificationRows],
+      [subscriptionRows],
+      [settingsRows],
+    ] = await Promise.all([
       this.listUsers(),
       this.listCategories(),
       this.listPosts(),
       this.pool.query<RowDataPacket[]>('SELECT * FROM replies'),
       this.pool.query<RowDataPacket[]>('SELECT * FROM votes'),
       this.pool.query<RowDataPacket[]>('SELECT * FROM bookmarks'),
+      this.pool.query<RowDataPacket[]>('SELECT * FROM notifications'),
+      this.pool.query<RowDataPacket[]>('SELECT * FROM subscriptions'),
+      this.pool.query<RowDataPacket[]>('SELECT * FROM settings'),
     ]);
     return {
       exportedAt: new Date().toISOString(),
       sourceDriver: 'mysql',
-      schemaVersion: '1.0.0',
+      schemaVersion: '2.0.0',
       users,
       categories,
       posts,
@@ -550,6 +776,9 @@ export class MySqlRepository implements CommunityRepository {
         postId: r.post_id,
         createdAt: toIso(r.created_at),
       })),
+      notifications: notificationRows.map(mapNotification),
+      subscriptions: subscriptionRows.map(mapSubscription),
+      settings: settingsRows.map(mapSettings),
     };
   }
 }

@@ -1,18 +1,46 @@
-import React, { useState } from 'react';
-import { Download, Plus, Shield, User as UserIcon, X } from 'lucide-react';
-import { Category, PostType, UserProfile, UserRole } from '../types';
+import React, { useEffect, useState } from 'react';
+import { Download, Palette, Plus, Shield, User as UserIcon, Webhook, X } from 'lucide-react';
+import { Category, CommunitySettings, PostType, UserProfile, UserRole } from '../types';
 import { api } from '../lib/api';
 import { Avatar } from './Avatar';
 
+const BRAND_PRESETS = [
+  { name: 'Cobalt', hex: '#1D4ED8' },
+  { name: 'Forest', hex: '#047857' },
+  { name: 'Teal', hex: '#0F766E' },
+  { name: 'Slate', hex: '#334155' },
+  { name: 'Indigo', hex: '#4338CA' },
+];
+
+const WEBHOOK_EVENT_OPTIONS = [
+  {
+    id: 'new_question',
+    label: 'New Questions',
+    desc: 'Notify when a member posts a new question',
+  },
+  {
+    id: 'new_idea',
+    label: 'New Product Ideas',
+    desc: 'Notify when a customer submits a new feature idea',
+  },
+  {
+    id: 'escalation',
+    label: 'Support Escalations',
+    desc: 'Dispatch payload when a moderator escalates a topic',
+  },
+];
+
 interface AdminModalProps {
-  initialTab: 'profile' | 'spaces' | 'members' | 'export';
+  initialTab: 'profile' | 'spaces' | 'members' | 'branding' | 'export';
   currentUser: UserProfile;
   categories: Category[];
   members: UserProfile[];
+  settings?: CommunitySettings | null;
   onClose: () => void;
   onUserUpdated: (user: UserProfile) => void;
   onCategoryCreated: (category: Category) => void;
   onMemberRoleUpdated: (member: UserProfile) => void;
+  onSettingsUpdated?: (settings: CommunitySettings) => void;
 }
 
 export const AdminModal: React.FC<AdminModalProps> = ({
@@ -20,13 +48,17 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   currentUser,
   categories,
   members,
+  settings,
   onClose,
   onUserUpdated,
   onCategoryCreated,
   onMemberRoleUpdated,
+  onSettingsUpdated,
 }) => {
   const isAdmin = currentUser.role === 'admin';
-  const [tab, setTab] = useState(initialTab);
+  const [tab, setTab] = useState<'profile' | 'spaces' | 'members' | 'branding' | 'export'>(
+    initialTab
+  );
   const [displayName, setDisplayName] = useState(currentUser.displayName);
   const [company, setCompany] = useState(currentUser.company || '');
   const [bio, setBio] = useState(currentUser.bio || '');
@@ -39,6 +71,48 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [spaceDesc, setSpaceDesc] = useState('');
   const [spaceType, setSpaceType] = useState<PostType>('discussion');
   const [spaceColor, setSpaceColor] = useState('#1D4ED8');
+
+  // Branding & Webhooks state
+  const [communityName, setCommunityName] = useState(settings?.communityName || 'NanCommunity');
+  const [tagline, setTagline] = useState(settings?.tagline || '');
+  const [brandColor, setBrandColor] = useState(settings?.brandColor || '#1D4ED8');
+  const [announcementBanner, setAnnouncementBanner] = useState(settings?.announcementBanner || '');
+  const [webhookUrl, setWebhookUrl] = useState(settings?.webhookUrl || '');
+  const [webhookEvents, setWebhookEvents] = useState<string[]>(
+    settings?.webhookEvents?.length
+      ? settings.webhookEvents
+      : ['new_question', 'new_idea', 'escalation']
+  );
+  const [loadingSettings, setLoadingSettings] = useState(false);
+  const [adminSettingsLoaded, setAdminSettingsLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!isAdmin || tab !== 'branding' || adminSettingsLoaded) return;
+    let active = true;
+    setLoadingSettings(true);
+    api
+      .getAdminSettings()
+      .then(({ settings: loaded }) => {
+        if (!active) return;
+        setCommunityName(loaded.communityName || 'NanCommunity');
+        setTagline(loaded.tagline || '');
+        setBrandColor(loaded.brandColor || '#1D4ED8');
+        setAnnouncementBanner(loaded.announcementBanner || '');
+        setWebhookUrl(loaded.webhookUrl || '');
+        setWebhookEvents(Array.isArray(loaded.webhookEvents) ? loaded.webhookEvents : []);
+        setAdminSettingsLoaded(true);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Failed to load branding settings.');
+      })
+      .finally(() => {
+        if (active) setLoadingSettings(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, tab, adminSettingsLoaded]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,6 +162,54 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       setStatusMsg(`Updated ${member.displayName}'s role to ${role}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update role.');
+    }
+  };
+
+  const handleToggleWebhookEvent = (eventId: string) => {
+    setWebhookEvents((prev) =>
+      prev.includes(eventId) ? prev.filter((id) => id !== eventId) : [...prev, eventId]
+    );
+  };
+
+  const handleSaveBranding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedHex = brandColor.trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(trimmedHex)) {
+      setError('Primary brand color must be a valid 6-digit hex code (e.g., #1D4ED8).');
+      return;
+    }
+    const trimmedUrl = webhookUrl.trim();
+    if (trimmedUrl && !/^https?:\/\//i.test(trimmedUrl)) {
+      setError('Webhook URL must start with https:// or http://.');
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setStatusMsg(null);
+    try {
+      const { settings: updated } = await api.updateAdminSettings({
+        communityName: communityName.trim() || 'NanCommunity',
+        tagline: tagline.trim(),
+        brandColor: trimmedHex,
+        announcementBanner: announcementBanner.trim(),
+        webhookUrl: trimmedUrl,
+        webhookEvents,
+      });
+      setCommunityName(updated.communityName);
+      setTagline(updated.tagline);
+      setBrandColor(updated.brandColor);
+      setAnnouncementBanner(updated.announcementBanner);
+      if (updated.webhookUrl !== undefined) {
+        setWebhookUrl(updated.webhookUrl);
+      }
+      setWebhookEvents(updated.webhookEvents);
+      onSettingsUpdated?.(updated);
+      setStatusMsg('Branding and webhook settings saved.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save branding settings.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -150,6 +272,17 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 >
                   <Shield size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
                   Roles
+                </button>
+                <button
+                  className={`tab-btn ${tab === 'branding' ? 'active' : ''}`}
+                  onClick={() => {
+                    setTab('branding');
+                    setStatusMsg(null);
+                    setError(null);
+                  }}
+                >
+                  <Palette size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
+                  Branding & Webhooks
                 </button>
                 <button
                   className={`tab-btn ${tab === 'export' ? 'active' : ''}`}
@@ -355,6 +488,187 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 </div>
               ))}
             </div>
+          )}
+
+          {tab === 'branding' && isAdmin && (
+            <form onSubmit={handleSaveBranding}>
+              {loadingSettings ? (
+                <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--ink-muted)' }}>
+                  Loading branding and webhook configuration...
+                </div>
+              ) : (
+                <>
+                  <div className="field">
+                    <label htmlFor="brand-name">Community Name</label>
+                    <input
+                      id="brand-name"
+                      className="input"
+                      maxLength={80}
+                      placeholder="NanCommunity"
+                      value={communityName}
+                      onChange={(e) => setCommunityName(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="brand-tagline">Hero Tagline</label>
+                    <input
+                      id="brand-tagline"
+                      className="input"
+                      maxLength={200}
+                      placeholder="Find verified answers, vote on product ideas, and share customer workflows."
+                      value={tagline}
+                      onChange={(e) => setTagline(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="brand-color-hex">Primary Brand Color</label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <input
+                        id="brand-color-picker"
+                        aria-label="Brand color picker"
+                        type="color"
+                        className="input"
+                        style={{ width: 52, height: 40, padding: 4, flexShrink: 0 }}
+                        value={/^#[0-9a-fA-F]{6}$/.test(brandColor) ? brandColor : '#1D4ED8'}
+                        onChange={(e) => setBrandColor(e.target.value.toUpperCase())}
+                      />
+                      <input
+                        id="brand-color-hex"
+                        className="input"
+                        style={{ fontFamily: 'var(--font-mono)', maxWidth: 140 }}
+                        maxLength={7}
+                        placeholder="#1D4ED8"
+                        value={brandColor}
+                        onChange={(e) => setBrandColor(e.target.value)}
+                      />
+                      <div className="color-presets" role="group" aria-label="Brand color presets">
+                        {BRAND_PRESETS.map((preset) => {
+                          const isActive = brandColor.toUpperCase() === preset.hex.toUpperCase();
+                          return (
+                            <button
+                              key={preset.hex}
+                              type="button"
+                              title={`${preset.name} (${preset.hex})`}
+                              aria-label={`${preset.name} ${preset.hex}`}
+                              className={`color-swatch ${isActive ? 'active' : ''}`}
+                              style={{ backgroundColor: preset.hex }}
+                              onClick={() => setBrandColor(preset.hex)}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="brand-announcement">Top Announcement Banner (Optional)</label>
+                    <input
+                      id="brand-announcement"
+                      className="input"
+                      maxLength={240}
+                      placeholder="e.g., Scheduled maintenance Sunday 2–3 AM UTC or Q1 release notes live!"
+                      value={announcementBanner}
+                      onChange={(e) => setAnnouncementBanner(e.target.value)}
+                    />
+                    <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 4 }}>
+                      Leave blank to hide the global announcement bar.
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: 20,
+                      paddingTop: 18,
+                      borderTop: '1px solid var(--border-hairline)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 7,
+                        fontWeight: 700,
+                        fontSize: 14,
+                        marginBottom: 12,
+                      }}
+                    >
+                      <Webhook size={15} style={{ color: 'var(--brand)' }} />
+                      <span>Outgoing Webhook Integration</span>
+                    </div>
+
+                    <div className="field">
+                      <label htmlFor="brand-webhook-url">Webhook Endpoint URL</label>
+                      <input
+                        id="brand-webhook-url"
+                        type="url"
+                        className="input"
+                        maxLength={300}
+                        placeholder="https://hooks.slack.com/services/... (Slack, Discord, or Zapier)"
+                        value={webhookUrl}
+                        onChange={(e) => setWebhookUrl(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="field">
+                      <label>Trigger Events</label>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {WEBHOOK_EVENT_OPTIONS.map((ev) => {
+                          const checked = webhookEvents.includes(ev.id);
+                          return (
+                            <label
+                              key={ev.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                gap: 10,
+                                padding: '9px 12px',
+                                borderRadius: 'var(--radius-sm)',
+                                border: '1px solid var(--border-hairline)',
+                                background: checked ? 'var(--brand-soft)' : 'var(--bg-canvas)',
+                                cursor: 'pointer',
+                                marginBottom: 0,
+                                fontWeight: 500,
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => handleToggleWebhookEvent(ev.id)}
+                                style={{ marginTop: 3 }}
+                              />
+                              <span>
+                                <span
+                                  style={{
+                                    display: 'block',
+                                    fontWeight: 600,
+                                    fontSize: 13.5,
+                                    color: 'var(--ink-primary)',
+                                  }}
+                                >
+                                  {ev.label}
+                                </span>
+                                <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                                  {ev.desc}
+                                </span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 18 }}>
+                    <button type="submit" className="btn btn-primary" disabled={saving}>
+                      {saving ? 'Saving...' : 'Save Branding & Webhooks'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </form>
           )}
 
           {tab === 'export' && isAdmin && (

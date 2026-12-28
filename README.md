@@ -1,27 +1,19 @@
-# NanCommunity
+# NanCommunity (v2.0)
 
-**NanCommunity** is a modern, self-hosted customer community platform inspired by inSided (Gainsight Customer Communities). It brings together peer-to-peer **Q&A with accepted solutions**, **Product Ideas & roadmap voting**, a **Knowledge Base**, **gamification (points, ranks, badges)**, and **admin moderation**—built on TypeScript + Node.js with first-class **Firestore** and **MySQL** repository adapters.
+**NanCommunity** is a modern, self-hosted customer community platform inspired by inSided (Gainsight Customer Communities). Live at **https://nancommunity.cloud.run**.
 
 ## Features
 
-- **Community Spaces & Feed:** Organize conversations into customizable spaces (*Announcements*, *Q&A & Support*, *Product Ideas*, *Tips & Best Practices*, *Knowledge Base*).
-- **Q&A with Verified Solutions:** Mark accepted answers, filter unanswered vs. solved questions, and reward problem solvers with reputation points.
-- **Product Ideation & Roadmap:** Submit feature requests, 1-click upvoting, and staff-managed roadmap stages (*Submitted → Under Review → Planned → In Progress → Shipped → Declined*).
-- **Knowledge Base:** Publish self-service guides with read-time indicators and instant search (`/` shortcut).
-- **Gamification & Leaderboard:** Automatic point scoring, progressive ranks (*Newcomer → Explorer → Contributor → Champion → Legend*), and earned badges.
-- **Authentication & RBAC:** Google Sign-In via Firebase Auth; first signed-in user automatically bootstraps as **Admin**, with role management for **Member / Moderator / Admin**.
-- **Database Portability (Firestore → MySQL):** Clean `CommunityRepository` abstraction with both `FirestoreRepository` (active by default) and `MySqlRepository` (`DB_DRIVER=mysql`), plus in-app **SQL / JSON data export** and a standalone migration script.
+- **Spaces & Community Feed:** Customizable spaces (*Announcements*, *Q&A & Support*, *Product Ideas*, *Tips & Best Practices*, *Knowledge Base*) with **Follow / Following** space subscriptions.
+- **Q&A with Verified Solutions & Escalation:** Unanswered/Solved filters, accepted solutions (+25 pts & `Problem Solver` badge), and staff **Escalate to Support** workflow.
+- **Product Ideas & Roadmap:** 1-click upvoting and staff-managed lifecycle stages (*Submitted → Under Review → Planned → In Progress → Shipped → Declined*).
+- **Rich Markdown Editor & Safe Renderer:** Write/Preview toolbar, headings, lists, blockquotes, safe links, and copyable fenced code blocks (pure React, zero `dangerouslySetInnerHTML`).
+- **In-App Notifications:** Topbar notification bell alerting members on replies, accepted answers, idea roadmap updates, support escalations, and followed space topics.
+- **Community Insights & Ticket-Deflection Analytics:** Live resolution rate, estimated deflected tickets, product idea pipeline, space breakdown, trending tags, top solvers, and unanswered SLA queue.
+- **Live Brand Theming & Webhooks (Admin Panel):** Customize community name, tagline, brand color (live CSS variables), global announcement banner, and SSRF-protected HTTPS outgoing webhooks (Slack/Discord/Zapier).
+- **Database Portability (Firestore → MySQL):** Clean `CommunityRepository` abstraction with both `FirestoreRepository` (active default) and `MySqlRepository` (`DB_DRIVER=mysql`), plus 1-click **Admin → Export SQL / JSON** and `npm run migrate:mysql`.
 
-## Tech Stack
-
-- **Language:** TypeScript (end-to-end across frontend and backend)
-- **Frontend:** React 19, Vite, Vanilla CSS
-- **Backend:** Node.js + Express (`server/index.ts`)
-- **Auth:** Firebase Authentication (Google Sign-In + Admin SDK token verification)
-- **Database:** Firestore Enterprise (`nancommunity-db`) with drop-in Cloud SQL for MySQL 8.0 support (`db/mysql/schema.sql`, `server/repositories/MySqlRepository.ts`)
-- **Hosting:** Google Cloud Run
-
-## Local Development
+## Quick Start
 
 ```bash
 npm install
@@ -30,6 +22,4 @@ npm start
 # Open http://localhost:8080
 ```
 
-## Migrating to MySQL (Cloud SQL or Self-Hosted)
-
-See [`PROJECT_SUMMARY.md`](./PROJECT_SUMMARY.md) for full architecture notes, live environment details, and step-by-step instructions to migrate from Firestore to Cloud SQL for MySQL using either the in-app **Admin → Export SQL** tool or `npm run migrate:mysql`.
+See [`PROJECT_SUMMARY.md`](./PROJECT_SUMMARY.md) for live cloud IDs, architecture details, Cloud Run deploy commands, and step-by-step MySQL migration instructions.

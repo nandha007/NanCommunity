@@ -6,15 +6,18 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createCommunityRepository } from './repositories/factory';
 import {
+  CommunitySettings,
   IdeaStatus,
   PostStatus,
   PostType,
+  toPublicSettings,
   toPublicUser,
   User,
   UserRole,
   VoteTargetType,
 } from './types';
 import { generateMySqlDump } from './utils/sqlExport';
+import { dispatchWebhook, isValidWebhookUrl } from './utils/webhook';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -48,7 +51,18 @@ const VALID_IDEA_STATUSES: IdeaStatus[] = [
   'shipped',
   'declined',
 ];
+const IDEA_STATUS_LABELS: Record<IdeaStatus, string> = {
+  '': 'Unspecified',
+  submitted: 'Submitted',
+  under_review: 'Under Review',
+  planned: 'Planned',
+  in_progress: 'In Progress',
+  shipped: 'Shipped',
+  declined: 'Declined',
+};
 const VALID_ROLES: UserRole[] = ['member', 'moderator', 'admin'];
+const VALID_WEBHOOK_EVENTS = ['new_question', 'new_idea', 'escalation'];
+const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 async function resolveOptionalUser(req: AuthedRequest): Promise<User | null> {
   const header = req.headers.authorization;
@@ -105,15 +119,16 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', driver: repo.driver });
 });
 
-// Current authenticated member profile + votes + bookmarks
+// Current authenticated member profile + votes + bookmarks + subscriptions
 app.get('/api/me', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const user = req.currentUser!;
-    const [votes, bookmarks] = await Promise.all([
+    const [votes, bookmarks, subscriptions] = await Promise.all([
       repo.getUserVotes(user.uid),
       repo.getUserBookmarks(user.uid),
+      repo.getUserSubscriptions(user.uid),
     ]);
-    res.json({ user, votes, bookmarks });
+    res.json({ user, votes, bookmarks, subscriptions });
   } catch (err) {
     console.error('GET /api/me error:', err);
     res.status(500).json({ error: 'Failed to load profile.' });
@@ -271,14 +286,61 @@ app.post('/api/posts', requireAuth, async (req: AuthedRequest, res) => {
       return;
     }
     const cleanTags = Array.isArray(tags) ? tags.filter((t): t is string => typeof t === 'string') : [];
+    const author = req.currentUser!;
     const post = await repo.createPost({
       type,
       categoryId,
       title,
       body,
       tags: cleanTags,
-      author: req.currentUser!,
+      author,
     });
+
+    // Notify subscribers of this space (excluding the author)
+    try {
+      const [subscribers, categories] = await Promise.all([
+        repo.listCategorySubscribers(post.categoryId),
+        repo.listCategories(),
+      ]);
+      const spaceName = categories.find((c) => c.id === post.categoryId)?.name || post.categoryId;
+      const recipients = subscribers.filter((uid) => uid !== post.authorId);
+      if (recipients.length > 0) {
+        await Promise.allSettled(
+          recipients.map((uid) =>
+            repo.createNotification({
+              userId: uid,
+              type: 'space_post',
+              title: `New topic in ${spaceName}`,
+              message: `${author.displayName} posted "${post.title.slice(0, 100)}"`,
+              postId: post.id,
+              actorName: author.displayName,
+            })
+          )
+        );
+      }
+    } catch (notifErr) {
+      console.error('Failed to send space_post notifications:', notifErr);
+    }
+
+    // Trigger non-blocking webhook dispatch for new questions or ideas
+    if (post.type === 'question' || post.type === 'idea') {
+      const webhookEvent = post.type === 'question' ? 'new_question' : 'new_idea';
+      repo
+        .getSettings()
+        .then((settings) =>
+          dispatchWebhook(settings, webhookEvent, {
+            postId: post.id,
+            type: post.type,
+            categoryId: post.categoryId,
+            title: post.title,
+            authorName: post.authorName,
+            tags: post.tags,
+            excerpt: post.body.slice(0, 240),
+          })
+        )
+        .catch((err) => console.error('Non-blocking webhook dispatch error:', err));
+    }
+
     res.status(201).json({ post });
   } catch (err) {
     console.error('POST /api/posts error:', err);
@@ -324,6 +386,29 @@ app.patch('/api/posts/:id', requireAuth, async (req: AuthedRequest, res) => {
     }
 
     const updated = await repo.updatePost(existing.id, patch);
+
+    // Notify idea author when staff updates ideaStatus
+    if (
+      isStaff &&
+      updated &&
+      typeof patch.ideaStatus === 'string' &&
+      patch.ideaStatus !== '' &&
+      patch.ideaStatus !== existing.ideaStatus
+    ) {
+      const nextStatus = patch.ideaStatus as IdeaStatus;
+      const statusLabel = IDEA_STATUS_LABELS[nextStatus] || nextStatus;
+      await repo
+        .createNotification({
+          userId: existing.authorId,
+          type: 'idea_status',
+          title: `Idea moved to ${statusLabel}`,
+          message: `${user.displayName} updated "${updated.title.slice(0, 100)}" to ${statusLabel}.`,
+          postId: existing.id,
+          actorName: user.displayName,
+        })
+        .catch((err) => console.error('Failed to create idea_status notification:', err));
+    }
+
     res.json({ post: updated });
   } catch (err) {
     console.error('PATCH /api/posts/:id error:', err);
@@ -369,11 +454,27 @@ app.post('/api/posts/:id/replies', requireAuth, async (req: AuthedRequest, res) 
       res.status(400).json({ error: 'Reply cannot be empty.' });
       return;
     }
+    const author = req.currentUser!;
     const reply = await repo.createReply({
       postId: post.id,
       body,
-      author: req.currentUser!,
+      author,
     });
+
+    // Notify post author if someone else replied
+    if (reply.authorId !== post.authorId) {
+      await repo
+        .createNotification({
+          userId: post.authorId,
+          type: 'reply',
+          title: 'New reply on your topic',
+          message: `${author.displayName} replied to "${post.title.slice(0, 100)}"`,
+          postId: post.id,
+          actorName: author.displayName,
+        })
+        .catch((err) => console.error('Failed to create reply notification:', err));
+    }
+
     res.status(201).json({ reply });
   } catch (err) {
     console.error('POST /api/posts/:id/replies error:', err);
@@ -419,10 +520,97 @@ app.post('/api/posts/:id/accept', requireAuth, async (req: AuthedRequest, res) =
     const replyId = typeof req.body?.replyId === 'string' && req.body.replyId ? req.body.replyId : null;
     const updated = await repo.setAcceptedReply(post.id, replyId);
     const replies = await repo.listRepliesByPost(post.id);
+
+    // Notify reply author when marked as accepted solution
+    if (replyId && replyId !== post.acceptedReplyId) {
+      const acceptedReply = replies.find((r) => r.id === replyId);
+      if (acceptedReply) {
+        await repo
+          .createNotification({
+            userId: acceptedReply.authorId,
+            type: 'solution',
+            title: 'Your answer was marked as the solution!',
+            message: `${user.displayName} accepted your reply on "${post.title.slice(0, 100)}" (+25 pts).`,
+            postId: post.id,
+            actorName: user.displayName,
+          })
+          .catch((err) => console.error('Failed to create solution notification:', err));
+      }
+    }
+
     res.json({ post: updated, replies });
   } catch (err) {
     console.error('POST /api/posts/:id/accept error:', err);
     res.status(500).json({ error: 'Failed to update accepted answer.' });
+  }
+});
+
+// Staff: escalate topic to Support / external ticket webhook
+app.post('/api/posts/:id/escalate', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.currentUser!;
+    const isStaff = user.role === 'admin' || user.role === 'moderator';
+    if (!isStaff) {
+      res.status(403).json({ error: 'Moderator or admin access required to escalate topics.' });
+      return;
+    }
+
+    const post = await repo.getPostById(req.params.id);
+    if (!post) {
+      res.status(404).json({ error: 'Topic not found.' });
+      return;
+    }
+
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+    const priority =
+      typeof req.body?.priority === 'string' && req.body.priority.trim()
+        ? req.body.priority.trim().slice(0, 32)
+        : 'normal';
+
+    const [replies, settings] = await Promise.all([
+      repo.listRepliesByPost(post.id),
+      repo.getSettings(),
+    ]);
+
+    const summaryLines = [
+      `[Support Escalation] ${post.title}`,
+      `Topic ID: ${post.id} | Type: ${post.type} | Space: ${post.categoryId} | Status: ${post.status}`,
+      `Author: ${post.authorName} | Upvotes: ${post.upvoteCount} | Replies: ${replies.length} | Views: ${post.viewCount}`,
+      `Escalated By: ${user.displayName} (${user.role}) | Priority: ${priority}`,
+      ...(note ? [`Staff Note: ${note}`] : []),
+      `Excerpt: ${post.body.slice(0, 280)}${post.body.length > 280 ? '...' : ''}`,
+    ];
+    const summary = summaryLines.join('\n');
+
+    const webhookDispatched = await dispatchWebhook(settings, 'escalation', {
+      postId: post.id,
+      title: post.title,
+      type: post.type,
+      categoryId: post.categoryId,
+      status: post.status,
+      authorName: post.authorName,
+      escalatedBy: user.displayName,
+      priority,
+      note,
+      replyCount: replies.length,
+      summary,
+    });
+
+    await repo
+      .createNotification({
+        userId: post.authorId,
+        type: 'escalation',
+        title: 'Your topic was escalated to Support',
+        message: `${user.displayName} escalated "${post.title.slice(0, 100)}" to the support team.`,
+        postId: post.id,
+        actorName: user.displayName,
+      })
+      .catch((err) => console.error('Failed to create escalation notification:', err));
+
+    res.json({ escalated: true, webhookDispatched, summary });
+  } catch (err) {
+    console.error('POST /api/posts/:id/escalate error:', err);
+    res.status(500).json({ error: 'Failed to escalate topic.' });
   }
 });
 
@@ -461,6 +649,79 @@ app.post('/api/bookmarks', requireAuth, async (req: AuthedRequest, res) => {
   }
 });
 
+// Space Subscriptions
+app.post('/api/subscriptions', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const { categoryId } = req.body || {};
+    if (typeof categoryId !== 'string' || !categoryId.trim()) {
+      res.status(400).json({ error: 'Missing categoryId.' });
+      return;
+    }
+    const result = await repo.toggleSpaceSubscription(categoryId.trim(), req.currentUser!.uid);
+    res.json(result);
+  } catch (err) {
+    console.error('POST /api/subscriptions error:', err);
+    res.status(500).json({ error: 'Failed to toggle space subscription.' });
+  }
+});
+
+// Notifications
+app.get('/api/notifications', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const notifications = await repo.listNotifications(req.currentUser!.uid);
+    res.json({ notifications });
+  } catch (err) {
+    console.error('GET /api/notifications error:', err);
+    res.status(500).json({ error: 'Failed to load notifications.' });
+  }
+});
+
+app.post('/api/notifications/read-all', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    await repo.markAllNotificationsRead(req.currentUser!.uid);
+    res.json({ read: true });
+  } catch (err) {
+    console.error('POST /api/notifications/read-all error:', err);
+    res.status(500).json({ error: 'Failed to mark notifications as read.' });
+  }
+});
+
+app.post('/api/notifications/:id/read', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const ok = await repo.markNotificationRead(req.params.id, req.currentUser!.uid);
+    if (!ok) {
+      res.status(404).json({ error: 'Notification not found.' });
+      return;
+    }
+    res.json({ read: true });
+  } catch (err) {
+    console.error('POST /api/notifications/:id/read error:', err);
+    res.status(500).json({ error: 'Failed to mark notification as read.' });
+  }
+});
+
+// Public community settings (strips private webhookUrl)
+app.get('/api/settings', async (_req, res) => {
+  try {
+    const settings = await repo.getSettings();
+    res.json({ settings: toPublicSettings(settings) });
+  } catch (err) {
+    console.error('GET /api/settings error:', err);
+    res.status(500).json({ error: 'Failed to load community settings.' });
+  }
+});
+
+// Public live community analytics
+app.get('/api/analytics', async (_req, res) => {
+  try {
+    const analytics = await repo.getAnalytics();
+    res.json({ analytics });
+  } catch (err) {
+    console.error('GET /api/analytics error:', err);
+    res.status(500).json({ error: 'Failed to load community analytics.' });
+  }
+});
+
 // Public members & leaderboard (strips private email)
 app.get('/api/members', async (_req, res) => {
   try {
@@ -469,6 +730,98 @@ app.get('/api/members', async (_req, res) => {
   } catch (err) {
     console.error('GET /api/members error:', err);
     res.status(500).json({ error: 'Failed to load members.' });
+  }
+});
+
+// Admin: community settings & webhook configuration
+app.get('/api/admin/settings', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    if (req.currentUser!.role !== 'admin') {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    const settings = await repo.getSettings();
+    res.json({ settings });
+  } catch (err) {
+    console.error('GET /api/admin/settings error:', err);
+    res.status(500).json({ error: 'Failed to load admin settings.' });
+  }
+});
+
+app.patch('/api/admin/settings', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    if (req.currentUser!.role !== 'admin') {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    const {
+      communityName,
+      tagline,
+      brandColor,
+      announcementBanner,
+      webhookUrl,
+      webhookEvents,
+    } = req.body || {};
+
+    const patch: Partial<Omit<CommunitySettings, 'id' | 'updatedAt'>> = {};
+
+    if (communityName !== undefined) {
+      if (typeof communityName !== 'string' || !communityName.trim()) {
+        res.status(400).json({ error: 'Community name cannot be empty.' });
+        return;
+      }
+      patch.communityName = communityName;
+    }
+    if (tagline !== undefined) {
+      if (typeof tagline !== 'string') {
+        res.status(400).json({ error: 'Tagline must be a string.' });
+        return;
+      }
+      patch.tagline = tagline;
+    }
+    if (brandColor !== undefined) {
+      if (typeof brandColor !== 'string' || !HEX_COLOR_RE.test(brandColor.trim())) {
+        res.status(400).json({ error: 'Brand color must be a valid hex color (e.g. #1D4ED8).' });
+        return;
+      }
+      patch.brandColor = brandColor.trim();
+    }
+    if (announcementBanner !== undefined) {
+      if (typeof announcementBanner !== 'string') {
+        res.status(400).json({ error: 'Announcement banner must be a string.' });
+        return;
+      }
+      patch.announcementBanner = announcementBanner;
+    }
+    if (webhookUrl !== undefined) {
+      if (typeof webhookUrl !== 'string') {
+        res.status(400).json({ error: 'Webhook URL must be a string.' });
+        return;
+      }
+      const trimmedUrl = webhookUrl.trim();
+      if (trimmedUrl && !isValidWebhookUrl(trimmedUrl)) {
+        res.status(400).json({
+          error: 'Webhook URL must be a valid public https:// URL (localhost and private IPs are blocked).',
+        });
+        return;
+      }
+      patch.webhookUrl = trimmedUrl;
+    }
+    if (webhookEvents !== undefined) {
+      if (!Array.isArray(webhookEvents)) {
+        res.status(400).json({ error: 'Webhook events must be an array.' });
+        return;
+      }
+      patch.webhookEvents = webhookEvents.filter(
+        (ev): ev is string => typeof ev === 'string' && VALID_WEBHOOK_EVENTS.includes(ev)
+      );
+    }
+
+    const settings = await repo.updateSettings(patch);
+    res.json({ settings });
+  } catch (err) {
+    console.error('PATCH /api/admin/settings error:', err);
+    res.status(500).json({ error: 'Failed to update settings.' });
   }
 });
 

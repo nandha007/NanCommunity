@@ -7,18 +7,24 @@ rules_version = '2';
 // - Collection replies (ID: {replyId}) -> fields: id: string (required, immutable, <= 64), postId: string (required, immutable, <= 64), authorId: string (required, immutable, <= 128), authorName: string (<= 80), authorAvatar: string (<= 500), authorRank: string (<= 40), body: string (required, <= 8000), isAccepted: bool, upvoteCount: int, createdAt: string (immutable), updatedAt: string
 // - Collection votes (ID: {targetType}_{targetId}_{userId}) -> fields: id: string (required, immutable, <= 200), targetType: string ('post'|'reply'), targetId: string (required, <= 64), userId: string (required, immutable, <= 128), createdAt: string (immutable)
 // - Collection bookmarks (ID: {userId}_{postId}) -> fields: id: string (required, immutable, <= 200), userId: string (required, immutable, <= 128), postId: string (required, <= 64), createdAt: string (immutable)
+// - Collection notifications (ID: {notificationId}) -> fields: id: string (required, immutable, <= 64), userId: string (required, immutable, <= 128), type: string ('reply'|'solution'|'idea_status'|'space_post'|'escalation'), title: string (<= 160), message: string (<= 300), postId: string (<= 64), actorName: string (<= 80), isRead: bool, createdAt: string (immutable)
+// - Collection subscriptions (ID: {userId}_{categoryId}) -> fields: id: string (required, immutable, <= 200), userId: string (required, immutable, <= 128), categoryId: string (required, <= 64), digestFrequency: string ('instant'|'weekly'), createdAt: string (immutable)
+// - Collection settings (ID: 'default') -> fields: id: string (required, immutable, <= 64), communityName: string (<= 80), tagline: string (<= 200), brandColor: string (<= 16), announcementBanner: string (<= 240), webhookUrl: string (private admin config, <= 500), webhookEvents: list, updatedAt: string
 
 // Access Matrix:
 // All application reads and writes flow through the Express backend (server/index.ts -> server/repositories/FirestoreRepository.ts)
 // using firebase-admin/firestore after Firebase Auth ID token verification (adminAuth.verifyIdToken) and server-side RBAC/ownership checks.
-// Direct browser client access to Firestore is denied on every collection to protect PII (users.email), prevent role/reputation/vote tampering,
-// and preserve strict 1:1 repository portability with MySQL.
+// Direct browser client access to Firestore is denied on every collection to protect PII (users.email), private admin webhook URLs (settings.webhookUrl),
+// user notifications, and prevent role/reputation/vote tampering while preserving 1:1 MySQL repository portability.
 // - Collection users -> get/list/create/update/delete: server only (direct client denied)
 // - Collection categories -> get/list/create/update/delete: server only (direct client denied)
 // - Collection posts -> get/list/create/update/delete: server only (direct client denied)
 // - Collection replies -> get/list/create/update/delete: server only (direct client denied)
 // - Collection votes -> get/list/create/update/delete: server only (direct client denied)
 // - Collection bookmarks -> get/list/create/update/delete: server only (direct client denied)
+// - Collection notifications -> get/list/create/update/delete: server only (direct client denied)
+// - Collection subscriptions -> get/list/create/update/delete: server only (direct client denied)
+// - Collection settings -> get/list/create/update/delete: server only (direct client denied)
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -43,6 +49,18 @@ service cloud.firestore {
     }
 
     match /bookmarks/{bookmarkId} {
+      allow read, write: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow read, write: if false;
+    }
+
+    match /subscriptions/{subscriptionId} {
+      allow read, write: if false;
+    }
+
+    match /settings/{settingId} {
       allow read, write: if false;
     }
 

@@ -1,5 +1,17 @@
 import { auth } from './firebase';
-import { Category, IdeaStatus, Post, PostStatus, PostType, Reply, UserProfile, UserRole } from '../types';
+import {
+  Category,
+  CommunityAnalytics,
+  CommunitySettings,
+  IdeaStatus,
+  NotificationItem,
+  Post,
+  PostStatus,
+  PostType,
+  Reply,
+  UserProfile,
+  UserRole,
+} from '../types';
 
 async function authHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -29,7 +41,12 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   getMe: () =>
-    apiFetch<{ user: UserProfile; votes: string[]; bookmarks: string[] }>('/api/me'),
+    apiFetch<{
+      user: UserProfile;
+      votes: string[];
+      bookmarks: string[];
+      subscriptions: string[];
+    }>('/api/me'),
 
   updateProfile: (patch: { displayName?: string; bio?: string; company?: string }) =>
     apiFetch<{ user: UserProfile }>('/api/me', {
@@ -160,4 +177,47 @@ export const api = {
     a.remove();
     URL.revokeObjectURL(url);
   },
+
+  listNotifications: () =>
+    apiFetch<{ notifications: NotificationItem[] }>('/api/notifications'),
+
+  markNotificationRead: (id: string) =>
+    apiFetch<{ read: boolean }>(`/api/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+    }),
+
+  markAllNotificationsRead: () =>
+    apiFetch<{ read: boolean }>('/api/notifications/read-all', {
+      method: 'POST',
+    }),
+
+  toggleSpaceSubscription: (categoryId: string) =>
+    apiFetch<{ subscribed: boolean }>('/api/subscriptions', {
+      method: 'POST',
+      body: JSON.stringify({ categoryId }),
+    }),
+
+  getSettings: () =>
+    apiFetch<{ settings: CommunitySettings }>('/api/settings'),
+
+  getAdminSettings: () =>
+    apiFetch<{ settings: CommunitySettings }>('/api/admin/settings'),
+
+  updateAdminSettings: (patch: Partial<CommunitySettings>) =>
+    apiFetch<{ settings: CommunitySettings }>('/api/admin/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  getAnalytics: () =>
+    apiFetch<{ analytics: CommunityAnalytics }>('/api/analytics'),
+
+  escalatePost: (postId: string, note?: string) =>
+    apiFetch<{ escalated: boolean; webhookDispatched: boolean; summary: string }>(
+      `/api/posts/${encodeURIComponent(postId)}/escalate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ note }),
+      }
+    ),
 };

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BookOpen, HelpCircle, Lightbulb, MessageSquare, X } from 'lucide-react';
 import { Category, Post, PostType } from '../types';
 import { api } from '../lib/api';
+import { MarkdownToolbar } from './MarkdownToolbar';
 
 interface NewTopicModalProps {
   categories: Category[];
@@ -153,13 +154,12 @@ export const NewTopicModal: React.FC<NewTopicModalProps> = ({
 
             <div className="field">
               <label htmlFor="topic-body">Details</label>
-              <textarea
+              <MarkdownToolbar
                 id="topic-body"
-                className="textarea"
                 maxLength={12000}
                 placeholder="Share context, steps, or examples so community members can jump right in..."
                 value={body}
-                onChange={(e) => setBody(e.target.value)}
+                onChange={setBody}
                 required
               />
             </div>

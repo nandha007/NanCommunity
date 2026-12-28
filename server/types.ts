@@ -10,6 +10,7 @@ export type IdeaStatus =
   | 'shipped'
   | 'declined';
 export type VoteTargetType = 'post' | 'reply';
+export type NotificationType = 'reply' | 'solution' | 'idea_status' | 'space_post' | 'escalation';
 
 export interface User {
   uid: string;
@@ -94,6 +95,59 @@ export interface Bookmark {
   createdAt: string;
 }
 
+export interface Notification {
+  id: string;
+  userId: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  postId: string;
+  actorName: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface SpaceSubscription {
+  id: string;
+  userId: string;
+  categoryId: string;
+  digestFrequency: 'instant' | 'weekly';
+  createdAt: string;
+}
+
+export interface CommunitySettings {
+  id: string;
+  communityName: string;
+  tagline: string;
+  brandColor: string;
+  announcementBanner: string;
+  webhookUrl: string;
+  webhookEvents: string[];
+  updatedAt: string;
+}
+
+export type PublicCommunitySettings = Omit<CommunitySettings, 'webhookUrl'> & {
+  hasWebhook: boolean;
+};
+
+export interface CommunityAnalytics {
+  totalPosts: number;
+  totalReplies: number;
+  totalMembers: number;
+  totalViews: number;
+  totalQuestions: number;
+  solvedQuestions: number;
+  unansweredQuestions: number;
+  resolutionRatePct: number;
+  avgRepliesPerTopic: number;
+  estimatedDeflectedTickets: number;
+  ideaPipeline: { status: string; label: string; count: number; votes: number }[];
+  spaceBreakdown: { id: string; name: string; accentColor: string; postCount: number; replies: number }[];
+  trendingTags: { tag: string; count: number }[];
+  topSolvers: PublicUser[];
+  unansweredQueue: Post[];
+}
+
 export interface PostFilters {
   type?: PostType;
   categoryId?: string;
@@ -115,6 +169,9 @@ export interface CommunityExport {
   replies: Reply[];
   votes: Vote[];
   bookmarks: Bookmark[];
+  notifications: Notification[];
+  subscriptions: SpaceSubscription[];
+  settings: CommunitySettings[];
 }
 
 export function computeRank(points: number): string {
@@ -145,4 +202,9 @@ export function computeBadges(user: {
 export function toPublicUser(user: User): PublicUser {
   const { email: _ignored, ...pub } = user;
   return pub;
+}
+
+export function toPublicSettings(settings: CommunitySettings): PublicCommunitySettings {
+  const { webhookUrl, ...rest } = settings;
+  return { ...rest, hasWebhook: Boolean(webhookUrl && webhookUrl.trim()) };
 }
